@@ -8,7 +8,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
   <link rel="icon" type="image/png" sizes="192x192" href="/assets/favicon-192.png">
   <link rel="apple-touch-icon" href="/assets/favicon-192.png">
-  <link rel="stylesheet" href="/css/overlay.css?v=20261123a">
+  <link rel="stylesheet" href="/css/overlay.css?v=20261128a">
   <link rel="stylesheet" href="/css/multicam.css">
 </head>
 <body>
@@ -633,6 +633,45 @@
     </div>
 
     <!-- ============================================================
+         REPRODUCTOR DE MÚSICA EN STREAM Y NOTIFICACIÓN "SONANDO AHORA" (OBS)
+         ============================================================ -->
+    <audio id="obs-music-audio" preload="auto"></audio>
+
+    <div id="music-now-playing-hud" class="music-now-playing-hud" aria-hidden="true">
+      <div class="music-hud-ambient-glow"></div>
+      <div class="music-hud-card">
+        <div class="hud-center-bracket hud-bracket-left"></div>
+
+        <!-- Imagen Chica del Álbum (o Imagen Predeterminada si no tiene) -->
+        <div class="music-hud-cover-frame">
+          <img id="obs-music-cover" src="/assets/music-default-cover.svg" alt="Portada del Álbum" class="music-hud-cover-img">
+          <div class="music-hud-vinyl-shine"></div>
+        </div>
+
+        <!-- Información de la Canción y Artista -->
+        <div class="music-hud-info">
+          <div class="music-hud-top-row">
+            <span class="music-hud-pill">
+              <span class="music-hud-dot"></span>
+              <span>SONANDO AHORA</span>
+            </span>
+            <div class="music-hud-eq" aria-hidden="true">
+              <span class="m-bar m-bar-1"></span>
+              <span class="m-bar m-bar-2"></span>
+              <span class="m-bar m-bar-3"></span>
+              <span class="m-bar m-bar-4"></span>
+            </div>
+          </div>
+          <div class="music-hud-title" id="obs-music-title">NOMBRE DE LA CANCIÓN</div>
+          <div class="music-hud-artist" id="obs-music-artist">Nombre del Artista</div>
+        </div>
+
+        <div class="hud-center-bracket hud-bracket-right"></div>
+        <div class="music-hud-bottom-laser"></div>
+      </div>
+    </div>
+
+    <!-- ============================================================
          VECTOR DE AUDIO REACTIVO EN ESQUINA INFERIOR DERECHA (OBS TTS / AVISOS)
          ============================================================ -->
     <div id="obs-corner-audio-vector" class="obs-corner-audio-vector" aria-hidden="true">
@@ -654,6 +693,6 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="/js/overlay.js?v=20261123d"></script>
+  <script src="/js/overlay.js?v=20261128a"></script>
 </body>
 </html>

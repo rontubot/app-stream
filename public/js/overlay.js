@@ -680,6 +680,10 @@ socket.on('state-update', (state) => {
   if (state.quiz) {
     updateMillionaireQuizHud(state.quiz);
   }
+
+  if (state.music && typeof updateOverlayMusicFromState === 'function') {
+    updateOverlayMusicFromState(state.music);
+  }
 });
 
 // ============================================================
@@ -2040,4 +2044,188 @@ function updateMillionaireQuizHud(quizState) {
     document.body.classList.remove('quiz-hud-active');
   }
 }
+
+// ============================================================
+// REPRODUCTOR DE MÚSICA EN STREAM Y HUD DE NOTIFICACIÓN "SONANDO AHORA" (OBS)
+// ============================================================
+const DEFAULT_OBS_MUSIC_COVER = '/assets/music-default-cover.svg';
+const obsMusicAudio = document.getElementById('obs-music-audio');
+const musicNowPlayingHud = document.getElementById('music-now-playing-hud');
+const obsMusicCover = document.getElementById('obs-music-cover');
+const obsMusicTitle = document.getElementById('obs-music-title');
+const obsMusicArtist = document.getElementById('obs-music-artist');
+
+let currentObsMusicState = {
+  isPlaying: false,
+  currentTrackId: null,
+  volume: 75,
+  isMuted: false,
+  notificationDurationSec: 8
+};
+let musicHudHideTimer = null;
+let lastNotifiedTrackIdOnObs = null;
+
+function applyObsMusicVolume() {
+  if (!obsMusicAudio) return;
+  // Si este overlay está incrustado como vista previa miniatura en el Panel de Host, silenciar el audio del iframe
+  const muted = !!(
+    isOverlayEmbeddedPreview ||
+    isMasterMuted ||
+    (typeof multicamSettingsCurrent !== 'undefined' && multicamSettingsCurrent.audioMutedOverall) ||
+    currentObsMusicState.isMuted
+  );
+  const vol = typeof currentObsMusicState.volume === 'number' ? currentObsMusicState.volume : 75;
+  obsMusicAudio.muted = muted;
+  obsMusicAudio.volume = muted ? 0 : Math.max(0, Math.min(1, vol / 100));
+}
+
+function showMusicNowPlayingHud(track, durationSec = 8) {
+  if (!musicNowPlayingHud || !track) return;
+  if (musicHudHideTimer) {
+    clearTimeout(musicHudHideTimer);
+    musicHudHideTimer = null;
+  }
+
+  const coverSrc = (track.coverUrl && String(track.coverUrl).trim()) ? track.coverUrl : DEFAULT_OBS_MUSIC_COVER;
+  if (obsMusicCover) {
+    obsMusicCover.src = coverSrc;
+    obsMusicCover.onerror = () => {
+      obsMusicCover.src = DEFAULT_OBS_MUSIC_COVER;
+    };
+  }
+  if (obsMusicTitle) {
+    obsMusicTitle.textContent = track.title || 'CANCIÓN EN VIVO';
+  }
+  if (obsMusicArtist) {
+    obsMusicArtist.textContent = track.artist || 'Artista Desconocido';
+  }
+
+  musicNowPlayingHud.classList.add('is-visible');
+
+  const dur = typeof durationSec === 'number' ? durationSec : 8;
+  if (dur > 0) {
+    musicHudHideTimer = setTimeout(() => {
+      musicNowPlayingHud.classList.remove('is-visible');
+    }, dur * 1000);
+  }
+}
+
+function hideMusicNowPlayingHud() {
+  if (musicHudHideTimer) {
+    clearTimeout(musicHudHideTimer);
+    musicHudHideTimer = null;
+  }
+  if (musicNowPlayingHud) {
+    musicNowPlayingHud.classList.remove('is-visible');
+  }
+}
+
+if (obsMusicAudio) {
+  obsMusicAudio.addEventListener('ended', () => {
+    if (isOverlayEmbeddedPreview) return;
+    socket.emit('music-track-ended', {
+      trackId: currentObsMusicState.currentTrackId
+    });
+  });
+}
+
+socket.on('music-now-playing-notification', (payload) => {
+  if (!payload || !payload.track) return;
+  lastNotifiedTrackIdOnObs = payload.track.id || null;
+  const dur = typeof payload.durationSec === 'number'
+    ? payload.durationSec
+    : currentObsMusicState.notificationDurationSec;
+  showMusicNowPlayingHud(payload.track, dur);
+});
+
+socket.on('music-hide-now-playing', () => {
+  hideMusicNowPlayingHud();
+});
+
+socket.on('music-command', (cmd) => {
+  if (!cmd || !obsMusicAudio) return;
+
+  if (typeof cmd.volume === 'number') currentObsMusicState.volume = cmd.volume;
+  if (typeof cmd.isMuted === 'boolean') currentObsMusicState.isMuted = cmd.isMuted;
+  applyObsMusicVolume();
+
+  if (cmd.action === 'play' && cmd.track && cmd.track.url) {
+    currentObsMusicState.isPlaying = true;
+    currentObsMusicState.currentTrackId = cmd.track.id || null;
+    const fullUrl = window.location.origin + cmd.track.url;
+    if (obsMusicAudio.src !== fullUrl) {
+      obsMusicAudio.src = cmd.track.url;
+    }
+    if (typeof cmd.offsetSec === 'number' && Math.abs((obsMusicAudio.currentTime || 0) - cmd.offsetSec) > 1.5) {
+      try { obsMusicAudio.currentTime = cmd.offsetSec; } catch (e) {}
+    }
+    obsMusicAudio.play().catch((err) => {
+      console.warn('[Overlay Music] Autoplay pendiente de interacción:', err.message);
+    });
+  } else if (cmd.action === 'pause') {
+    currentObsMusicState.isPlaying = false;
+    obsMusicAudio.pause();
+    if (typeof cmd.offsetSec === 'number') {
+      try { obsMusicAudio.currentTime = cmd.offsetSec; } catch (e) {}
+    }
+  } else if (cmd.action === 'stop') {
+    currentObsMusicState.isPlaying = false;
+    obsMusicAudio.pause();
+    try { obsMusicAudio.currentTime = 0; } catch (e) {}
+    hideMusicNowPlayingHud();
+  } else if (cmd.action === 'seek' && typeof cmd.offsetSec === 'number') {
+    try { obsMusicAudio.currentTime = cmd.offsetSec; } catch (e) {}
+  } else if (cmd.action === 'volume') {
+    applyObsMusicVolume();
+  }
+});
+
+function updateOverlayMusicFromState(music) {
+  if (!music) return;
+  currentObsMusicState = {
+    ...currentObsMusicState,
+    ...music
+  };
+  applyObsMusicVolume();
+
+  const track = music.currentTrack;
+  if (!obsMusicAudio || !track || !track.url) {
+    if (!music.isPlaying && obsMusicAudio && !obsMusicAudio.paused) {
+      obsMusicAudio.pause();
+    }
+    return;
+  }
+
+  const fullUrl = window.location.origin + track.url;
+  const isNewTrackSrc = obsMusicAudio.src !== fullUrl;
+  if (isNewTrackSrc) {
+    obsMusicAudio.src = track.url;
+  }
+
+  if (music.isPlaying) {
+    let targetOffset = typeof music.pausedAtOffset === 'number' ? music.pausedAtOffset : 0;
+    if (typeof music.startedAt === 'number' && music.startedAt > 0) {
+      targetOffset = Math.max(0, (Date.now() - music.startedAt) / 1000);
+    }
+    if (isNewTrackSrc && targetOffset > 0) {
+      try { obsMusicAudio.currentTime = targetOffset; } catch (e) {}
+    }
+    if (obsMusicAudio.paused) {
+      obsMusicAudio.play().catch(() => {});
+    }
+    if (music.showNotificationOnChange !== false && track.id && lastNotifiedTrackIdOnObs !== track.id) {
+      lastNotifiedTrackIdOnObs = track.id;
+      showMusicNowPlayingHud(track, music.notificationDurationSec);
+    }
+  } else {
+    if (!obsMusicAudio.paused) {
+      obsMusicAudio.pause();
+    }
+  }
+}
+
+socket.on('master-mute-changed', () => {
+  setTimeout(applyObsMusicVolume, 20);
+});
+
 

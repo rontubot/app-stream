@@ -119,6 +119,12 @@
           <span id="nav-badge-event-cd" class="hidden px-1.5 py-0.5 rounded-full bg-cyber-green text-black text-[9px] font-mono font-extrabold shadow-[0_0_8px_rgba(0,255,102,0.5)]">ACTIVO</span>
         </button>
 
+        <button id="nav-tab-music" type="button" class="nav-tab flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-chakra font-bold text-gray-300 hover:text-white hover:bg-cyber-card transition-all whitespace-nowrap shrink-0">
+          <i data-lucide="music" class="w-3.5 h-3.5 sm:w-4 sm:h-4 text-cyber-green shrink-0"></i>
+          <span>MÚSICA</span>
+          <span id="nav-badge-music" class="hidden px-1.5 py-0.5 rounded-full bg-cyber-green text-black text-[9px] font-mono font-extrabold animate-pulse shadow-[0_0_8px_rgba(0,255,102,0.7)]">♫ EN VIVO</span>
+        </button>
+
         <button id="nav-tab-mods" type="button" class="nav-tab flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-chakra font-bold text-gray-300 hover:text-white hover:bg-cyber-card transition-all whitespace-nowrap shrink-0">
           <i data-lucide="shield" class="w-3.5 h-3.5 sm:w-4 sm:h-4 text-cyber-green shrink-0"></i>
           <span>MODS</span>
@@ -2352,7 +2358,469 @@
 
     </div>
 
+    <!-- ============================================================
+         PESTAÑA: MÚSICA Y PLAYLISTS PARA EL STREAM (CON NOTIFICACIONES EN OBS)
+         ============================================================ -->
+    <div id="tab-panel-music" class="space-y-6 hidden">
+
+      <!-- Audio local del Panel de Host para escuchar en la interfaz -->
+      <audio id="admin-music-audio" preload="auto" class="hidden"></audio>
+
+      <!-- Cabecera de la Sección de Música -->
+      <div class="bg-gradient-to-r from-cyber-dark via-[#0a1914] to-cyber-dark border border-cyber-green/40 rounded-2xl p-4 sm:p-5 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 shadow-[0_0_25px_rgba(0,255,102,0.12)]">
+        <div class="flex items-center gap-3.5 min-w-0">
+          <div class="w-12 h-12 rounded-xl bg-cyber-green/15 border-2 border-cyber-green flex items-center justify-center text-cyber-green shadow-[0_0_15px_rgba(0,255,102,0.3)] shrink-0">
+            <i data-lucide="music" class="w-6 h-6"></i>
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <h1 class="text-base sm:text-lg font-bold font-chakra uppercase tracking-wider text-white">
+                ESTUDIO DE MÚSICA Y PLAYLISTS EN STREAM
+              </h1>
+              <span id="music-live-status-pill" class="px-2.5 py-0.5 rounded-full bg-gray-800 text-gray-400 border border-gray-700 text-[10px] font-mono font-extrabold uppercase">
+                DETENIDO
+              </span>
+            </div>
+            <p class="text-xs text-gray-400 mt-0.5">
+              Sube canciones, arma tus playlists, cambia el orden de reproducción y transmite la música directo al stream (/overlay) con notificación de canción, artista y portada.
+            </p>
+          </div>
+        </div>
+
+        <!-- Botones Rápidos de Notificación en el Stream (HUD "Sonando Ahora") -->
+        <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto justify-start lg:justify-end">
+          <button id="btn-music-trigger-hud" type="button" class="flex-1 sm:flex-initial px-3.5 py-2 rounded-xl bg-cyber-green text-black font-chakra font-extrabold text-xs uppercase hover:bg-emerald-400 transition-all flex items-center justify-center gap-1.5 shadow-[0_0_15px_rgba(0,255,102,0.35)] cursor-pointer" title="Mostrar ahora mismo la notificación con canción, artista y portada en OBS">
+            <i data-lucide="sparkles" class="w-4 h-4 shrink-0"></i>
+            <span>MOSTRAR NOTIFICACIÓN EN STREAM</span>
+          </button>
+          <button id="btn-music-hide-hud" type="button" class="px-3 py-2 rounded-xl bg-cyber-card border border-cyber-border hover:border-red-500/60 text-gray-300 hover:text-red-300 font-chakra font-bold text-xs uppercase transition-all flex items-center justify-center gap-1.5 cursor-pointer" title="Ocultar notificación de canción en OBS">
+            <i data-lucide="eye-off" class="w-3.5 h-3.5 shrink-0"></i>
+            <span>OCULTAR HUD</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- REPRODUCTOR MAESTRO DEL STREAM (CON CONTROLES DE TRANSPORTE, AUTOMÁTICO, ALEATORIO, VOLUMEN Y BARRA DE PROGRESO) -->
+      <section class="bg-gradient-to-br from-cyber-card via-[#0d1720] to-[#08130e] border border-cyber-green/50 rounded-2xl p-4 sm:p-6 shadow-[0_0_30px_rgba(0,255,102,0.12)] space-y-5 relative overflow-hidden">
+        <div class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-center">
+
+          <!-- Info de Canción Actual + Portada del Álbum (4 cols) -->
+          <div class="xl:col-span-4 flex items-center gap-4 min-w-0 bg-black/40 border border-cyber-border/80 p-3.5 rounded-2xl">
+            <div class="relative w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden border-2 border-cyber-green/60 bg-cyber-black shrink-0 shadow-[0_0_18px_rgba(0,255,102,0.25)] group">
+              <img id="music-player-cover" src="/assets/music-default-cover.svg" alt="Portada" class="w-full h-full object-cover transition-transform duration-500">
+              <div id="music-player-eq-overlay" class="hidden absolute inset-0 bg-black/35 flex items-end justify-center gap-1 pb-2">
+                <span class="w-1.5 h-3 bg-cyber-green rounded-full animate-bounce"></span>
+                <span class="w-1.5 h-6 bg-cyber-green rounded-full animate-pulse"></span>
+                <span class="w-1.5 h-4 bg-cyan-400 rounded-full animate-bounce"></span>
+                <span class="w-1.5 h-5 bg-cyber-green rounded-full animate-pulse"></span>
+              </div>
+            </div>
+
+            <div class="min-w-0 flex-1 space-y-1">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="px-2 py-0.5 rounded bg-cyber-green/20 text-cyber-green border border-cyber-green/40 text-[10px] font-mono font-bold uppercase" id="music-player-playlist-badge">
+                  PLAYLIST GENERAL
+                </span>
+                <span id="music-player-track-index" class="text-[10px] font-mono text-gray-400">
+                  -- / --
+                </span>
+              </div>
+              <h2 id="music-player-title" class="text-base sm:text-lg font-rajdhani font-extrabold text-white uppercase tracking-wide truncate" title="Sin canción seleccionada">
+                Selecciona o sube una canción
+              </h2>
+              <p id="music-player-artist" class="text-xs sm:text-sm font-chakra font-bold text-cyber-green truncate">
+                BirraVerde Stream Music
+              </p>
+              <p id="music-player-album" class="text-[11px] font-mono text-gray-400 truncate hidden"></p>
+            </div>
+          </div>
+
+          <!-- Controles Centrales: Anterior, Play/Pausa, Stop, Siguiente, Automático, Aleatorio, Repetir y Barra de Progreso (5 cols) -->
+          <div class="xl:col-span-5 space-y-3.5 bg-black/35 border border-cyber-border/70 p-4 rounded-2xl">
+            <!-- Fila de Botones de Transporte y Modos -->
+            <div class="flex flex-wrap items-center justify-center gap-2 sm:gap-3">
+              <!-- Aleatorio (Shuffle) -->
+              <button id="btn-music-shuffle" type="button" class="px-2.5 py-2 rounded-xl bg-cyber-card border border-cyber-border hover:border-cyan-400 text-gray-300 text-xs font-chakra font-bold flex items-center gap-1.5 transition-all cursor-pointer" title="Activar o desactivar modo Aleatorio (Shuffle)">
+                <i data-lucide="shuffle" class="w-4 h-4"></i>
+                <span class="text-[11px]" id="text-music-shuffle">Aleatorio: OFF</span>
+              </button>
+
+              <!-- Volver Atrás / Anterior -->
+              <button id="btn-music-prev" type="button" class="p-2.5 rounded-xl bg-cyber-card border border-cyber-border hover:border-cyber-green text-gray-200 hover:text-cyber-green transition-all cursor-pointer" title="Canción Anterior / Volver Atrás">
+                <i data-lucide="skip-back" class="w-5 h-5"></i>
+              </button>
+
+              <!-- Play / Pausa Principal -->
+              <button id="btn-music-play-pause" type="button" class="px-6 py-3 rounded-2xl bg-cyber-green hover:bg-emerald-400 text-black font-chakra font-extrabold text-xs sm:text-sm uppercase tracking-wider transition-all flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(0,255,102,0.45)] cursor-pointer">
+                <i id="icon-music-play-pause" data-lucide="play" class="w-5 h-5 fill-black"></i>
+                <span id="text-music-play-pause">REPRODUCIR</span>
+              </button>
+
+              <!-- Detener (Stop) -->
+              <button id="btn-music-stop" type="button" class="p-2.5 rounded-xl bg-red-600/20 border border-red-500/40 hover:bg-red-600 text-red-300 hover:text-white transition-all cursor-pointer" title="Detener reproducción">
+                <i data-lucide="square" class="w-4 h-4 fill-current"></i>
+              </button>
+
+              <!-- Siguiente -->
+              <button id="btn-music-next" type="button" class="p-2.5 rounded-xl bg-cyber-card border border-cyber-border hover:border-cyber-green text-gray-200 hover:text-cyber-green transition-all cursor-pointer" title="Siguiente Canción">
+                <i data-lucide="skip-forward" class="w-5 h-5"></i>
+              </button>
+
+              <!-- Modo Repetir (Loop Playlist / Loop 1 / Off) -->
+              <button id="btn-music-loop" type="button" class="px-2.5 py-2 rounded-xl bg-cyber-green/15 border border-cyber-green/60 text-cyber-green text-xs font-chakra font-bold flex items-center gap-1.5 transition-all cursor-pointer" title="Modo de repetición de la playlist">
+                <i id="icon-music-loop" data-lucide="repeat" class="w-4 h-4"></i>
+                <span class="text-[11px]" id="text-music-loop">Loop Lista</span>
+              </button>
+            </div>
+
+            <!-- Barra de Progreso Interactiva (Seek Bar) -->
+            <div class="space-y-1.5">
+              <div class="flex items-center gap-3">
+                <span id="music-time-current" class="text-xs font-mono text-cyber-green font-bold min-w-[42px]">00:00</span>
+                <input type="range" id="music-seek-slider" min="0" max="100" step="0.1" value="0" class="flex-1 h-2 bg-cyber-dark rounded-lg appearance-none cursor-pointer accent-cyber-green">
+                <span id="music-time-total" class="text-xs font-mono text-gray-400 min-w-[42px] text-right">00:00</span>
+              </div>
+            </div>
+
+            <!-- Fila Inferior del Reproductor: Reproductor Automático (Autoplay) + Notificación Automática -->
+            <div class="pt-2 border-t border-cyber-border/60 flex flex-wrap items-center justify-between gap-2">
+              <button id="btn-music-autoplay" type="button" class="flex-1 min-w-[160px] py-1.5 px-3 rounded-xl bg-cyber-green/15 border border-cyber-green/60 text-cyber-green text-[11px] font-chakra font-extrabold uppercase flex items-center justify-center gap-1.5 transition-all cursor-pointer" title="Al terminar una canción pasa automáticamente a la siguiente de la playlist">
+                <i data-lucide="zap" class="w-3.5 h-3.5 shrink-0"></i>
+                <span id="text-music-autoplay">AUTOMÁTICO (CONTINUAR): ON</span>
+              </button>
+
+              <button id="btn-music-auto-notify" type="button" class="flex-1 min-w-[160px] py-1.5 px-3 rounded-xl bg-cyan-400/15 border border-cyan-400/60 text-cyan-300 text-[11px] font-chakra font-extrabold uppercase flex items-center justify-center gap-1.5 transition-all cursor-pointer" title="Mostrar automáticamente la notificación con canción, artista y portada en el stream al cambiar canción">
+                <i data-lucide="bell-ring" class="w-3.5 h-3.5 shrink-0"></i>
+                <span id="text-music-auto-notify">NOTIFICAR EN STREAM: ON</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Controles de Volumen en Stream OBS + Monitoreo en Interfaz + Duración de Notificación (3 cols) -->
+          <div class="xl:col-span-3 bg-black/40 border border-cyber-border/80 p-4 rounded-2xl space-y-3.5">
+            <!-- Volumen Stream (OBS) -->
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between text-xs font-chakra font-bold">
+                <span class="text-white uppercase flex items-center gap-1.5">
+                  <button id="btn-music-mute" type="button" class="text-cyber-green hover:text-white transition-colors cursor-pointer" title="Silenciar / Activar música en Stream">
+                    <i id="icon-music-volume" data-lucide="volume-2" class="w-4 h-4"></i>
+                  </button>
+                  <span>Volumen Stream (OBS)</span>
+                </span>
+                <span id="label-music-volume" class="px-2 py-0.5 rounded bg-cyber-green/20 text-cyber-green font-mono text-xs font-bold border border-cyber-green/40">75%</span>
+              </div>
+              <input type="range" id="music-volume-slider" min="0" max="100" step="1" value="75" class="w-full h-2 bg-cyber-dark rounded-lg appearance-none cursor-pointer accent-cyber-green">
+            </div>
+
+            <!-- Toggle Escuchar en esta Interfaz (Panel del Host) -->
+            <div class="pt-2 border-t border-cyber-border/60 flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <span class="text-[11px] font-chakra font-bold text-gray-200 uppercase block">Escuchar en Interfaz</span>
+                <span class="text-[10px] text-gray-400 block truncate">Suena en tu navegador y en OBS</span>
+              </div>
+              <button id="btn-music-local-monitor" type="button" class="px-3 py-1.5 rounded-lg bg-cyber-green text-black font-chakra font-extrabold text-[11px] uppercase flex items-center gap-1.5 shadow-[0_0_10px_rgba(0,255,102,0.3)] cursor-pointer shrink-0">
+                <i data-lucide="headphones" class="w-3.5 h-3.5"></i>
+                <span id="text-music-local-monitor">PANEL: ON</span>
+              </button>
+            </div>
+
+            <!-- Duración de la Notificación en el Stream -->
+            <div class="pt-2 border-t border-cyber-border/60 flex items-center justify-between gap-2">
+              <span class="text-[11px] font-chakra font-bold text-gray-300 uppercase">Duración HUD OBS:</span>
+              <select id="select-music-notify-duration" class="bg-cyber-dark border border-cyber-border focus:border-cyber-green rounded-lg px-2.5 py-1 text-xs text-cyber-green font-mono font-bold focus:outline-none cursor-pointer">
+                <option value="5">5 segundos</option>
+                <option value="8" selected>8 segundos</option>
+                <option value="12">12 segundos</option>
+                <option value="0">Fija (Siempre visible)</option>
+              </select>
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- GRID PRINCIPAL: GESTOR DE PLAYLISTS Y ORDEN DE REPRODUCCIÓN (7 COLS) + SUBIR ARCHIVOS DE MÚSICA (5 COLS) -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+        <!-- COLUMNA IZQUIERDA (7 COLS): PLAYLISTS Y LISTA ORDENABLE DE CANCIONES -->
+        <section class="lg:col-span-7 bg-cyber-card border border-cyber-border rounded-2xl p-4 sm:p-5 shadow-xl space-y-4 flex flex-col">
+
+          <!-- Selector de Playlist Activa + Crear / Eliminar Playlist -->
+          <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pb-3.5 border-b border-cyber-border">
+            <div class="flex items-center gap-2.5 flex-1 min-w-0">
+              <div class="w-9 h-9 rounded-xl bg-cyber-green/15 border border-cyber-green/50 flex items-center justify-center text-cyber-green shrink-0">
+                <i data-lucide="list-music" class="w-5 h-5"></i>
+              </div>
+              <div class="flex-1 min-w-0">
+                <label class="text-[10px] font-mono text-gray-400 uppercase block">Playlist Activa en Stream:</label>
+                <select id="select-active-playlist" class="w-full bg-cyber-dark border border-cyber-border hover:border-cyber-green rounded-lg px-3 py-1.5 text-sm font-chakra font-bold text-white uppercase focus:outline-none focus:border-cyber-green cursor-pointer">
+                  <option value="playlist-default">Playlist General Stream</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
+              <button id="btn-music-play-playlist" type="button" class="px-3.5 py-2 rounded-xl bg-cyber-green text-black font-chakra font-extrabold text-xs uppercase hover:bg-emerald-400 transition-all flex items-center gap-1.5 shadow-[0_0_12px_rgba(0,255,102,0.3)] cursor-pointer" title="Reproducir esta playlist desde el principio">
+                <i data-lucide="play" class="w-3.5 h-3.5 fill-black"></i>
+                <span>Reproducir Playlist</span>
+              </button>
+              <button id="btn-open-new-playlist" type="button" class="px-3 py-2 rounded-xl bg-cyber-dark border border-cyber-border hover:border-cyber-green text-gray-200 hover:text-cyber-green font-chakra font-bold text-xs uppercase transition-all flex items-center gap-1.5 cursor-pointer">
+                <i data-lucide="folder-plus" class="w-3.5 h-3.5 text-cyber-green"></i>
+                <span>Nueva Playlist</span>
+              </button>
+              <button id="btn-delete-active-playlist" type="button" class="hidden px-2.5 py-2 rounded-xl bg-red-600/20 border border-red-500/40 hover:bg-red-600 text-red-300 hover:text-white font-chakra font-bold text-xs transition-all cursor-pointer" title="Eliminar playlist seleccionada">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+          </div>
+
+          <!-- Formulario Rápido Desplegable para Crear Nueva Playlist -->
+          <div id="new-playlist-box" class="hidden bg-black/50 border border-cyber-green/50 rounded-xl p-3.5 space-y-3 animate-in fade-in duration-200">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-chakra font-bold text-cyber-green uppercase flex items-center gap-1.5">
+                <i data-lucide="folder-plus" class="w-4 h-4"></i>
+                <span>Crear Nueva Playlist para el Stream</span>
+              </span>
+              <button id="btn-cancel-new-playlist" type="button" class="text-gray-400 hover:text-white text-xs font-mono cursor-pointer">✕ Cerrar</button>
+            </div>
+            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              <input type="text" id="input-new-playlist-name" maxlength="60" placeholder="Nombre de la Playlist (ej: Intro Stream, Combates, Chill...)" class="flex-1 min-w-0 bg-cyber-card border border-cyber-border focus:border-cyber-green rounded-lg px-3 py-2 text-xs sm:text-sm text-white font-rajdhani font-bold focus:outline-none">
+              <button id="btn-confirm-create-playlist" type="button" class="px-4 py-2 rounded-lg bg-cyber-green text-black font-chakra font-extrabold text-xs uppercase hover:bg-emerald-400 transition-all cursor-pointer shrink-0">
+                Crear Playlist
+              </button>
+            </div>
+          </div>
+
+          <!-- Encabezado de la Lista de Canciones y Buscador / Orden -->
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <h3 id="music-playlist-heading" class="text-xs sm:text-sm font-chakra font-bold text-white uppercase">
+                CANCIONES EN LA PLAYLIST
+              </h3>
+              <span id="music-playlist-count-badge" class="px-2 py-0.5 rounded-full bg-cyber-dark border border-cyber-border text-cyber-green font-mono text-[11px] font-bold">
+                0 canciones
+              </span>
+            </div>
+            <span class="text-[11px] text-gray-400 font-mono flex items-center gap-1">
+              <i data-lucide="arrow-up-down" class="w-3.5 h-3.5 text-cyber-green"></i>
+              <span>Arrastra o usa ↑ ↓ para cambiar el orden</span>
+            </span>
+          </div>
+
+          <!-- Lista de Canciones de la Playlist Activa (Con Drag & Drop y Botones Subir / Bajar) -->
+          <div id="music-playlist-tracks-list" class="space-y-2 max-h-[520px] overflow-y-auto pr-1 flex-1">
+            <!-- Estado vacío -->
+            <div class="p-8 text-center bg-cyber-dark/50 border border-dashed border-cyber-border rounded-xl space-y-2">
+              <i data-lucide="music-2" class="w-10 h-10 text-gray-600 mx-auto"></i>
+              <p class="text-sm font-chakra font-bold text-gray-300">Esta playlist aún no tiene canciones</p>
+              <p class="text-xs text-gray-500">Sube tus archivos de música en el panel derecho para empezar a reproducir en el stream.</p>
+            </div>
+          </div>
+
+        </section>
+
+        <!-- COLUMNA DERECHA (5 COLS): SUBIDA DE ARCHIVOS DE MÚSICA + PORTADA + BIBLIOTECA RÁPIDA -->
+        <div class="lg:col-span-5 space-y-6">
+
+          <!-- TARJETA 1: SUBIR ARCHIVOS DE MÚSICA (.MP3, .WAV, .OGG, .M4A) -->
+          <section class="bg-cyber-card border border-cyber-green/40 rounded-2xl p-4 sm:p-5 shadow-xl space-y-4">
+            <div class="flex items-center justify-between pb-3 border-b border-cyber-border">
+              <div class="flex items-center gap-2.5">
+                <div class="w-10 h-10 rounded-xl bg-cyber-green/15 border border-cyber-green/50 flex items-center justify-center text-cyber-green shrink-0">
+                  <i data-lucide="upload-cloud" class="w-5 h-5"></i>
+                </div>
+                <div>
+                  <h3 class="text-sm sm:text-base font-bold font-chakra text-white uppercase">
+                    SUBIR MÚSICA AL STREAM
+                  </h3>
+                  <p class="text-[11px] text-gray-400">
+                    Detecta automáticamente canción, artista y portada del archivo
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <!-- Zona de Selección de Archivos de Audio (Soporta 1 o varios archivos a la vez) -->
+            <div class="space-y-3">
+              <label id="music-dropzone-label" class="w-full border-2 border-dashed border-cyber-green/50 hover:border-cyber-green bg-black/40 hover:bg-cyber-green/5 rounded-2xl p-4 text-center cursor-pointer transition-all flex flex-col items-center justify-center gap-2">
+                <div class="w-11 h-11 rounded-full bg-cyber-green/15 border border-cyber-green/40 flex items-center justify-center text-cyber-green">
+                  <i data-lucide="file-audio" class="w-5 h-5"></i>
+                </div>
+                <div>
+                  <span class="text-xs sm:text-sm font-chakra font-extrabold text-white uppercase block" id="music-file-selected-label">
+                    Haz clic para elegir archivos de audio (.MP3, .WAV, .OGG, .M4A)
+                  </span>
+                  <span class="text-[11px] text-gray-400 font-mono">
+                    Puedes seleccionar una canción o subir varias a la vez
+                  </span>
+                </div>
+                <input type="file" id="input-music-files" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac" multiple class="hidden">
+              </label>
+
+              <!-- Campos de Nombre de la Canción, Artista y Portada (Para subida individual o edición antes de subir) -->
+              <div id="music-single-meta-box" class="bg-black/35 border border-cyber-border rounded-xl p-3.5 space-y-3">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div class="space-y-1">
+                    <label class="text-[11px] font-chakra font-bold text-gray-300 uppercase flex items-center gap-1">
+                      <i data-lucide="music" class="w-3 h-3 text-cyber-green"></i>
+                      <span>Nombre de la Canción</span>
+                    </label>
+                    <input type="text" id="input-music-title" placeholder="Se autodetecta del archivo..." class="w-full bg-cyber-dark border border-cyber-border focus:border-cyber-green rounded-lg px-3 py-2 text-xs text-white font-rajdhani font-bold focus:outline-none">
+                  </div>
+
+                  <div class="space-y-1">
+                    <label class="text-[11px] font-chakra font-bold text-gray-300 uppercase flex items-center gap-1">
+                      <i data-lucide="mic-2" class="w-3 h-3 text-cyber-green"></i>
+                      <span>Nombre del Artista</span>
+                    </label>
+                    <input type="text" id="input-music-artist" placeholder="Ej: Artista / Banda..." class="w-full bg-cyber-dark border border-cyber-border focus:border-cyber-green rounded-lg px-3 py-2 text-xs text-cyber-green font-rajdhani font-bold focus:outline-none">
+                  </div>
+                </div>
+
+                <!-- Portada del Álbum (Opcional - Si no tiene, usa la predeterminada) -->
+                <div class="flex items-center gap-3 pt-1 border-t border-cyber-border/50">
+                  <div class="w-14 h-14 rounded-xl border border-cyber-border overflow-hidden bg-cyber-black shrink-0 relative">
+                    <img id="music-upload-cover-preview" src="/assets/music-default-cover.svg" alt="Cover Preview" class="w-full h-full object-cover">
+                  </div>
+                  <div class="flex-1 min-w-0 space-y-1.5">
+                    <div class="flex items-center justify-between">
+                      <span class="text-[11px] font-chakra font-bold text-gray-300 uppercase">Imagen Chica del Álbum (Opcional)</span>
+                      <span id="music-cover-status-tag" class="text-[10px] font-mono text-gray-400">Predeterminada</span>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <label class="px-2.5 py-1 rounded-lg bg-cyber-dark border border-cyber-border hover:border-cyber-green text-gray-200 hover:text-white text-[11px] font-chakra font-bold cursor-pointer transition-all flex items-center gap-1.5">
+                        <i data-lucide="image" class="w-3.5 h-3.5 text-cyber-green"></i>
+                        <span>Subir Portada</span>
+                        <input type="file" id="input-music-cover-file" accept="image/*" class="hidden">
+                      </label>
+                      <button id="btn-music-clear-cover" type="button" class="hidden px-2 py-1 rounded-lg bg-red-600/20 border border-red-500/40 text-red-300 text-[10px] font-mono hover:bg-red-600 hover:text-white transition-all cursor-pointer">
+                        Usar Predeterminada
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Destino de Playlist -->
+                <div class="pt-1 border-t border-cyber-border/50 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
+                  <label class="text-[11px] font-chakra font-bold text-gray-300 uppercase flex items-center gap-1.5 shrink-0">
+                    <i data-lucide="list-plus" class="w-3.5 h-3.5 text-cyber-green"></i>
+                    <span>Agregar a Playlist:</span>
+                  </label>
+                  <select id="select-upload-target-playlist" class="flex-1 bg-cyber-dark border border-cyber-border focus:border-cyber-green rounded-lg px-2.5 py-1.5 text-xs text-white font-chakra font-bold uppercase focus:outline-none cursor-pointer">
+                    <option value="playlist-default">Playlist General Stream</option>
+                  </select>
+                </div>
+              </div>
+
+              <!-- Barra de Estado de Subida -->
+              <div id="music-upload-progress-box" class="hidden bg-cyber-dark border border-cyber-green/50 rounded-xl p-3 space-y-1.5">
+                <div class="flex items-center justify-between text-xs font-mono">
+                  <span id="music-upload-status-text" class="text-cyber-green font-bold truncate">Subiendo archivo...</span>
+                  <span id="music-upload-percent" class="text-white font-bold">0%</span>
+                </div>
+                <div class="w-full h-2 bg-black rounded-full overflow-hidden">
+                  <div id="music-upload-bar" class="h-full bg-cyber-green transition-all duration-200" style="width: 0%"></div>
+                </div>
+              </div>
+
+              <button id="btn-submit-music-upload" type="button" class="w-full py-3 px-4 rounded-xl bg-cyber-green hover:bg-emerald-400 text-black font-chakra font-extrabold text-xs sm:text-sm uppercase tracking-wider transition-all flex items-center justify-center gap-2 shadow-[0_0_18px_rgba(0,255,102,0.35)] cursor-pointer">
+                <i data-lucide="upload" class="w-4 h-4"></i>
+                <span>SUBIR Y AGREGAR A LA PLAYLIST</span>
+              </button>
+            </div>
+          </section>
+
+          <!-- TARJETA 2: VISTA PREVIA DE LA NOTIFICACIÓN QUE SALE EN EL STREAM (OBS) -->
+          <section class="bg-cyber-card border border-cyber-border rounded-2xl p-4 sm:p-5 shadow-xl space-y-3">
+            <div class="flex items-center justify-between pb-2 border-b border-cyber-border">
+              <span class="text-xs font-chakra font-bold text-cyber-green uppercase flex items-center gap-1.5">
+                <i data-lucide="tv" class="w-4 h-4"></i>
+                <span>VISTA PREVIA DE NOTIFICACIÓN EN STREAM (/OVERLAY)</span>
+              </span>
+              <span class="text-[10px] font-mono text-gray-400">HUD Automático</span>
+            </div>
+
+            <!-- Mini Simulación del HUD de Canción en OBS -->
+            <div class="bg-[#060b10] border border-cyber-green/50 rounded-2xl p-3.5 flex items-center gap-3.5 shadow-[0_0_20px_rgba(0,255,102,0.12)] relative overflow-hidden">
+              <div class="w-14 h-14 rounded-xl border-2 border-cyber-green/70 overflow-hidden bg-cyber-black shrink-0 shadow-[0_0_12px_rgba(0,255,102,0.3)]">
+                <img id="music-hud-preview-cover" src="/assets/music-default-cover.svg" alt="Cover" class="w-full h-full object-cover">
+              </div>
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-1.5 mb-0.5">
+                  <span class="w-2 h-2 rounded-full bg-cyber-green animate-ping"></span>
+                  <span class="text-[10px] font-chakra font-extrabold text-cyber-green uppercase tracking-widest">SONANDO AHORA • BIRRAVERDE</span>
+                </div>
+                <div id="music-hud-preview-title" class="text-sm sm:text-base font-rajdhani font-extrabold text-white uppercase truncate">
+                  NOMBRE DE LA CANCIÓN
+                </div>
+                <div id="music-hud-preview-artist" class="text-xs font-chakra font-bold text-gray-300 truncate">
+                  Nombre del Artista
+                </div>
+              </div>
+            </div>
+            <p class="text-[11px] text-gray-400 leading-relaxed">
+              💡 Si la canción tiene portada de álbum (extraída del archivo o subida por ti), se muestra en el recuadro; si no tiene, se muestra automáticamente la portada predeterminada.
+            </p>
+          </section>
+
+        </div>
+
+      </div>
+
+    </div>
+
   </main>
+
+  <!-- ============================================================
+       MODAL: EDITAR CANCIÓN (NOMBRE, ARTISTA, PORTADA)
+       ============================================================ -->
+  <div id="modal-edit-music-track" class="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm hidden items-center justify-center p-3 sm:p-4">
+    <div class="bg-cyber-dark border border-cyber-green/50 rounded-2xl w-full max-w-md overflow-hidden shadow-2xl">
+      <div class="px-5 py-4 border-b border-cyber-border flex items-center justify-between bg-cyber-card/60">
+        <h3 class="text-base font-bold font-chakra text-white flex items-center gap-2">
+          <i data-lucide="music" class="w-5 h-5 text-cyber-green"></i>
+          <span>EDITAR DATOS DE LA CANCIÓN</span>
+        </h3>
+        <button id="btn-close-edit-music-modal" type="button" class="text-gray-400 hover:text-white p-1 rounded-lg hover:bg-cyber-border/40">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div class="p-5 space-y-4">
+        <input type="hidden" id="edit-music-track-id" value="">
+        <div class="space-y-1">
+          <label class="text-xs font-chakra font-bold text-gray-300 uppercase">Nombre de la Canción *</label>
+          <input type="text" id="edit-music-track-title" class="w-full bg-cyber-card border border-cyber-border focus:border-cyber-green rounded-lg px-3.5 py-2 text-sm text-white font-rajdhani font-bold focus:outline-none">
+        </div>
+        <div class="space-y-1">
+          <label class="text-xs font-chakra font-bold text-gray-300 uppercase">Nombre del Artista *</label>
+          <input type="text" id="edit-music-track-artist" class="w-full bg-cyber-card border border-cyber-border focus:border-cyber-green rounded-lg px-3.5 py-2 text-sm text-cyber-green font-rajdhani font-bold focus:outline-none">
+        </div>
+        <div class="flex items-center gap-3 pt-2 border-t border-cyber-border">
+          <img id="edit-music-track-cover-img" src="/assets/music-default-cover.svg" alt="Cover" class="w-16 h-16 rounded-xl object-cover border border-cyber-border bg-black shrink-0">
+          <div class="space-y-1.5 flex-1">
+            <span class="text-xs font-chakra font-bold text-gray-300 uppercase block">Portada del Álbum</span>
+            <div class="flex flex-wrap items-center gap-2">
+              <label class="px-3 py-1.5 rounded-lg bg-cyber-card border border-cyber-border hover:border-cyber-green text-xs font-chakra font-bold text-gray-200 hover:text-white cursor-pointer transition-all">
+                <span>Cambiar Imagen</span>
+                <input type="file" id="edit-music-track-cover-file" accept="image/*" class="hidden">
+              </label>
+              <button id="btn-edit-music-reset-cover" type="button" class="px-2.5 py-1.5 rounded-lg bg-red-600/20 border border-red-500/40 text-red-300 hover:bg-red-600 hover:text-white text-xs font-chakra font-bold transition-all cursor-pointer">
+                Usar Predeterminada
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="pt-3 border-t border-cyber-border flex items-center justify-end gap-2">
+          <button id="btn-cancel-edit-music-modal" type="button" class="px-4 py-2 rounded-lg border border-cyber-border text-gray-300 hover:text-white text-xs font-chakra font-bold">
+            Cancelar
+          </button>
+          <button id="btn-save-edit-music-modal" type="button" class="px-5 py-2 rounded-lg bg-cyber-green text-black font-chakra font-extrabold text-xs uppercase hover:bg-emerald-400 transition-all shadow-[0_0_12px_rgba(0,255,102,0.3)] cursor-pointer">
+            Guardar Cambios
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <!-- ============================================================
        MODAL: CREAR / EDITAR PRESENTADOR (100% RESPONSIVE)
@@ -2824,6 +3292,6 @@
   <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none max-w-sm w-full px-4"></div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="/js/admin.js?v=20261123d"></script>
+  <script src="/js/admin.js?v=20261128a"></script>
 </body>
 </html>

@@ -30,6 +30,7 @@ const BANNED_IPS_FILE = path.join(DATA_DIR, 'banned_ips.json');
 const USERS_FILE = path.join(DATA_DIR, 'users.json');
 const MODS_CHAT_FILE = path.join(DATA_DIR, 'mods_chat.json');
 const QUESTIONS_FILE = path.join(DATA_DIR, 'questions.json');
+const MUSIC_FILE = path.join(DATA_DIR, 'music.json');
 const UPLOADS_DIR = path.join(__dirname, 'public', 'uploads');
 
 // ============================================================
@@ -177,8 +178,8 @@ let dbPool = null;
 let isDbReady = false;
 let dbInitPromise = null;
 
-// Middleware con límite ampliado para fotos de peleadores
-app.use(express.json({ limit: '30mb' }));
+// Middleware con límite ampliado para fotos de peleadores y archivos de audio/portadas
+app.use(express.json({ limit: '80mb' }));
 
 // Desactivar caché agresivo de OBS y navegadores para assets estáticos
 app.use((req, res, next) => {
@@ -242,8 +243,9 @@ app.get('/uploads/:filename', async (req, res) => {
         try {
           fs.mkdirSync(UPLOADS_DIR, { recursive: true });
           fs.writeFileSync(localPath, buffer);
+          return res.sendFile(localPath);
         } catch (e) {}
-        res.setHeader('Content-Type', mime_type || 'image/png');
+        res.setHeader('Content-Type', mime_type || 'application/octet-stream');
         return res.send(buffer);
       }
     } catch (err) {
@@ -343,6 +345,24 @@ let liveState = {
     explanation: 'Rock Lee llega hasta la quinta de las ocho puertas internas para ejecutar el Loto Inverso. Esto ocurre durante el episodio 50 de Naruto clásico.',
     showCorrect: false,
     shownAt: null,
+    updatedAt: null
+  },
+  music: {
+    isPlaying: false,
+    activePlaylistId: 'playlist-default',
+    currentTrackId: null,
+    currentTrack: null,
+    volume: 75,
+    isMuted: false,
+    autoplay: true,
+    shuffle: false,
+    loopMode: 'playlist', // 'playlist' | 'one' | 'off'
+    showNotificationOnChange: true,
+    notificationVisible: false,
+    notificationDurationSec: 8,
+    startedAt: null,
+    pausedAtOffset: 0,
+    lastAutoAdvanceAt: 0,
     updatedAt: null
   }
 };
@@ -500,6 +520,38 @@ function loadSettings() {
           liveState.quiz.showCorrect = data.quiz.showCorrect;
         }
       }
+      if (data.music && typeof data.music === 'object') {
+        if (typeof data.music.activePlaylistId === 'string' && data.music.activePlaylistId) {
+          liveState.music.activePlaylistId = data.music.activePlaylistId;
+        }
+        if (typeof data.music.currentTrackId === 'string' || data.music.currentTrackId === null) {
+          liveState.music.currentTrackId = data.music.currentTrackId;
+        }
+        if (data.music.currentTrack && typeof data.music.currentTrack === 'object') {
+          liveState.music.currentTrack = data.music.currentTrack;
+        }
+        if (typeof data.music.volume === 'number') {
+          liveState.music.volume = Math.max(0, Math.min(100, data.music.volume));
+        }
+        if (typeof data.music.isMuted === 'boolean') {
+          liveState.music.isMuted = data.music.isMuted;
+        }
+        if (typeof data.music.autoplay === 'boolean') {
+          liveState.music.autoplay = data.music.autoplay;
+        }
+        if (typeof data.music.shuffle === 'boolean') {
+          liveState.music.shuffle = data.music.shuffle;
+        }
+        if (['playlist', 'one', 'off'].includes(data.music.loopMode)) {
+          liveState.music.loopMode = data.music.loopMode;
+        }
+        if (typeof data.music.showNotificationOnChange === 'boolean') {
+          liveState.music.showNotificationOnChange = data.music.showNotificationOnChange;
+        }
+        if (typeof data.music.notificationDurationSec === 'number') {
+          liveState.music.notificationDurationSec = data.music.notificationDurationSec;
+        }
+      }
       return data;
     }
   } catch (err) {
@@ -558,6 +610,19 @@ function getSettingsPayload() {
       showCorrect: !!liveState.quiz.showCorrect,
       shownAt: liveState.quiz.shownAt || null,
       updatedAt: liveState.quiz.updatedAt || null
+    },
+    music: {
+      activePlaylistId: liveState.music.activePlaylistId || 'playlist-default',
+      currentTrackId: liveState.music.currentTrackId || null,
+      currentTrack: liveState.music.currentTrack || null,
+      volume: typeof liveState.music.volume === 'number' ? liveState.music.volume : 75,
+      isMuted: !!liveState.music.isMuted,
+      autoplay: liveState.music.autoplay !== false,
+      shuffle: !!liveState.music.shuffle,
+      loopMode: ['playlist', 'one', 'off'].includes(liveState.music.loopMode) ? liveState.music.loopMode : 'playlist',
+      showNotificationOnChange: liveState.music.showNotificationOnChange !== false,
+      notificationDurationSec: typeof liveState.music.notificationDurationSec === 'number' ? liveState.music.notificationDurationSec : 8,
+      updatedAt: liveState.music.updatedAt || null
     }
   };
 }
@@ -1193,12 +1258,97 @@ function saveQuestions(questionsList, persistDb = true) {
   }
 }
 
+// Gestión y persistencia del Sistema de Música y Playlists para el Stream
+let musicData = {
+  tracks: [],
+  playlists: [
+    {
+      id: 'playlist-default',
+      name: 'Playlist General Stream',
+      description: 'Lista principal de reproducción en vivo para el stream',
+      trackIds: [],
+      createdAt: Date.now(),
+      updatedAt: Date.now()
+    }
+  ]
+};
+let musicPlayHistory = [];
+
+function ensureMusicStructure(raw) {
+  const safe = raw && typeof raw === 'object' ? raw : {};
+  const tracks = Array.isArray(safe.tracks)
+    ? safe.tracks.filter(t => t && t.id && t.url)
+    : [];
+  let playlists = Array.isArray(safe.playlists)
+    ? safe.playlists.filter(p => p && p.id && p.name).map(p => ({
+        ...p,
+        trackIds: Array.isArray(p.trackIds) ? p.trackIds.filter(id => tracks.some(t => t.id === id)) : []
+      }))
+    : [];
+
+  if (!playlists.some(p => p.id === 'playlist-default')) {
+    playlists.unshift({
+      id: 'playlist-default',
+      name: 'Playlist General Stream',
+      description: 'Lista principal de reproducción en vivo para el stream',
+      trackIds: tracks.map(t => t.id),
+      createdAt: Date.now(),
+      updatedAt: Date.now()
+    });
+  }
+
+  return { tracks, playlists };
+}
+
+function loadMusicData() {
+  try {
+    if (fs.existsSync(MUSIC_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(MUSIC_FILE, 'utf-8'));
+      return ensureMusicStructure(parsed);
+    }
+  } catch (err) {
+    console.error('Error al cargar music.json:', err);
+  }
+  return ensureMusicStructure(musicData);
+}
+
+function saveMusicData(dataObj, persistDb = true) {
+  try {
+    musicData = ensureMusicStructure(dataObj);
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(MUSIC_FILE, JSON.stringify(musicData, null, 2), 'utf-8');
+    if (persistDb) {
+      saveToDb('music', musicData);
+    }
+    return true;
+  } catch (err) {
+    console.error('Error al guardar music.json:', err);
+    return false;
+  }
+}
+
+function getOrderedTracksForActivePlaylist(playlistId = null) {
+  const targetId = playlistId || liveState.music.activePlaylistId || 'playlist-default';
+  if (targetId === '__all__') {
+    return musicData.tracks;
+  }
+  const pl = musicData.playlists.find(p => p.id === targetId);
+  if (!pl) {
+    return musicData.tracks;
+  }
+  const map = new Map();
+  musicData.tracks.forEach(t => map.set(t.id, t));
+  return (pl.trackIds || []).map(id => map.get(id)).filter(Boolean);
+}
+
 // Inicialización de datos
 let savedSettings = loadSettings();
 let presenters = loadPresenters();
 let fights = loadFights();
 questions = loadQuestions();
 saveQuestions(questions, false);
+musicData = loadMusicData();
+saveMusicData(musicData, false);
 users = loadUsers();
 modsChatHistory = loadModsChat();
 loadMulticamSettings();
@@ -1421,15 +1571,22 @@ async function syncUploadedFilesWithDatabase() {
         const stat = fs.statSync(fullPath);
         if (stat.isFile()) {
           const ext = path.extname(file).toLowerCase().replace('.', '');
-          const mime = ext === 'jpg' || ext === 'jpeg'
-            ? 'image/jpeg'
-            : ext === 'svg'
-              ? 'image/svg+xml'
-              : ext === 'webp'
-                ? 'image/webp'
-                : ext === 'gif'
-                  ? 'image/gif'
-                  : 'image/png';
+          const mimeMap = {
+            jpg: 'image/jpeg',
+            jpeg: 'image/jpeg',
+            svg: 'image/svg+xml',
+            webp: 'image/webp',
+            gif: 'image/gif',
+            png: 'image/png',
+            mp3: 'audio/mpeg',
+            wav: 'audio/wav',
+            ogg: 'audio/ogg',
+            m4a: 'audio/mp4',
+            aac: 'audio/aac',
+            flac: 'audio/flac',
+            webm: 'audio/webm'
+          };
+          const mime = mimeMap[ext] || 'application/octet-stream';
           const b64 = fs.readFileSync(fullPath).toString('base64');
           await saveUploadedFileToDb(file, mime, b64);
         }
@@ -1500,6 +1657,13 @@ async function syncDataFromDatabase() {
             ...liveState.quiz.options,
             ...(s.quiz.options || {})
           }
+        };
+      }
+      if (s.music && typeof s.music === 'object') {
+        liveState.music = {
+          ...liveState.music,
+          ...s.music,
+          isPlaying: false // Al arrancar el servidor inicia en pausa para evitar desincronización
         };
       }
       if (s.queue) {
@@ -1582,6 +1746,16 @@ async function syncDataFromDatabase() {
       changed = true;
     } else if (questions.length > 0) {
       await saveToDb('questions', questions);
+    }
+
+    // 9. Sincronizar Biblioteca de Música y Playlists
+    if (dbData.music && typeof dbData.music === 'object') {
+      musicData = ensureMusicStructure(dbData.music);
+      saveMusicData(musicData, false);
+      io.emit('music-data-updated', musicData);
+      changed = true;
+    } else {
+      await saveToDb('music', musicData);
     }
 
     if (changed) {
@@ -2139,6 +2313,89 @@ app.post('/api/upload', requireAuth, async (req, res) => {
   }
 });
 
+// ============================================================
+// RUTAS API REST PARA SISTEMA DE MÚSICA Y PLAYLISTS EN STREAM
+// ============================================================
+app.get('/api/music', async (req, res) => {
+  if (dbInitPromise) await dbInitPromise.catch(() => {});
+  res.json({
+    tracks: musicData.tracks,
+    playlists: musicData.playlists,
+    state: liveState.music
+  });
+});
+
+// Subida rápida binaria de archivos de audio (.mp3, .wav, .ogg, .m4a, .flac) o portadas
+app.post('/api/music/upload-file', requireAuth, express.raw({ type: '*/*', limit: '100mb' }), async (req, res) => {
+  try {
+    const rawBuffer = req.body;
+    if (!Buffer.isBuffer(rawBuffer) || rawBuffer.length === 0) {
+      return res.status(400).json({ error: 'Archivo vacío o formato no válido' });
+    }
+    const rawFilename = req.headers['x-filename'] ? decodeURIComponent(String(req.headers['x-filename'])) : 'track.mp3';
+    const mimeType = String(req.headers['x-mime-type'] || req.headers['content-type'] || 'audio/mpeg');
+    const prefix = req.headers['x-upload-kind'] === 'cover' ? 'cover' : 'music';
+    let ext = path.extname(rawFilename).toLowerCase();
+    if (!ext || ext.length > 7) {
+      ext = prefix === 'cover' ? '.jpg' : '.mp3';
+    }
+    const cleanName = `${prefix}-${Date.now()}-${Math.random().toString(36).substring(2, 7)}${ext}`;
+
+    fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+    const filePath = path.join(UPLOADS_DIR, cleanName);
+    fs.writeFileSync(filePath, rawBuffer);
+
+    await saveUploadedFileToDb(cleanName, mimeType, rawBuffer.toString('base64'));
+
+    res.json({
+      success: true,
+      url: `/uploads/${cleanName}`,
+      filename: rawFilename,
+      size: rawBuffer.length
+    });
+  } catch (err) {
+    console.error('Error al subir archivo de música:', err);
+    res.status(500).json({ error: 'No se pudo guardar el archivo de audio' });
+  }
+});
+
+// Subida de portada o audio en Base64 JSON (respaldo y portadas extraídas de ID3)
+app.post('/api/music/upload', requireAuth, async (req, res) => {
+  try {
+    const { dataUrl, filename, kind } = req.body || {};
+    if (!dataUrl || typeof dataUrl !== 'string') {
+      return res.status(400).json({ error: 'No se envió archivo en base64' });
+    }
+    const matches = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
+    if (!matches || matches.length !== 3) {
+      return res.status(400).json({ error: 'Formato base64 no válido' });
+    }
+    const mimeType = matches[1] || 'audio/mpeg';
+    const base64Data = matches[2];
+    const prefix = kind === 'cover' || mimeType.startsWith('image/') ? 'cover' : 'music';
+    let ext = filename ? path.extname(filename).toLowerCase() : '';
+    if (!ext) {
+      ext = prefix === 'cover' ? '.jpg' : '.mp3';
+    }
+    const cleanName = `${prefix}-${Date.now()}-${Math.random().toString(36).substring(2, 7)}${ext}`;
+
+    fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+    const filePath = path.join(UPLOADS_DIR, cleanName);
+    fs.writeFileSync(filePath, Buffer.from(base64Data, 'base64'));
+
+    await saveUploadedFileToDb(cleanName, mimeType, base64Data);
+
+    res.json({
+      success: true,
+      url: `/uploads/${cleanName}`,
+      filename: filename || cleanName
+    });
+  } catch (err) {
+    console.error('Error en /api/music/upload:', err);
+    res.status(500).json({ error: 'No se pudo guardar el archivo' });
+  }
+});
+
 // Rutas directas para OBS y Host
 app.get('/overlay', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'overlay.html'));
@@ -2259,6 +2516,7 @@ io.on('connection', async (socket) => {
   socket.emit('presenters-updated', presenters);
   socket.emit('fights-updated', fights);
   socket.emit('questions-updated', questions);
+  socket.emit('music-data-updated', musicData);
   socket.emit('multicam-settings-updated', multicamSettings);
   socket.emit('master-mute-changed', { muted: !!liveState.masterMuted });
   if (currentUser) {
@@ -2610,6 +2868,541 @@ io.on('connection', async (socket) => {
     saveQuestions(questions);
     io.emit('questions-updated', questions);
     if (typeof callback === 'function') callback({ success: true, id });
+  });
+
+  // ============================================================
+  // 5.b.3. SISTEMA DE MÚSICA, PLAYLISTS Y NOTIFICACIONES EN STREAM
+  // ============================================================
+  function triggerMusicTrackPlayback(track, options = {}) {
+    if (!track) return;
+    const isNewTrack = !liveState.music.currentTrackId || liveState.music.currentTrackId !== track.id || options.forceRestart;
+    if (liveState.music.currentTrackId && liveState.music.currentTrackId !== track.id && !options.fromPrevHistory) {
+      musicPlayHistory.push(liveState.music.currentTrackId);
+      if (musicPlayHistory.length > 50) musicPlayHistory.shift();
+    }
+
+    liveState.music.currentTrackId = track.id;
+    liveState.music.currentTrack = { ...track };
+    liveState.music.isPlaying = true;
+    const offsetSec = (typeof options.offsetSec === 'number' && options.offsetSec >= 0) ? options.offsetSec : 0;
+    liveState.music.pausedAtOffset = offsetSec;
+    liveState.music.startedAt = Date.now() - Math.round(offsetSec * 1000);
+    liveState.music.updatedAt = Date.now();
+
+    const shouldNotify = options.triggerNotification !== undefined
+      ? !!options.triggerNotification
+      : (isNewTrack && liveState.music.showNotificationOnChange !== false);
+
+    if (shouldNotify) {
+      liveState.music.notificationVisible = true;
+    }
+
+    saveSettings();
+    io.emit('state-update', liveState);
+    io.emit('music-command', {
+      action: 'play',
+      track: liveState.music.currentTrack,
+      offsetSec,
+      startedAt: liveState.music.startedAt,
+      volume: liveState.music.volume,
+      isMuted: liveState.music.isMuted,
+      showNotification: shouldNotify,
+      notificationDurationSec: liveState.music.notificationDurationSec
+    });
+
+    if (shouldNotify) {
+      io.emit('music-now-playing-notification', {
+        track: liveState.music.currentTrack,
+        playlistName: (musicData.playlists.find(p => p.id === liveState.music.activePlaylistId)?.name) || 'Playlist General Stream',
+        durationSec: liveState.music.notificationDurationSec,
+        timestamp: Date.now()
+      });
+    }
+  }
+
+  function advanceMusicTrackOnServer(direction = 1, options = {}) {
+    let list = getOrderedTracksForActivePlaylist(liveState.music.activePlaylistId);
+    if (!list || list.length === 0) {
+      list = musicData.tracks;
+    }
+    if (!list || list.length === 0) {
+      liveState.music.isPlaying = false;
+      liveState.music.updatedAt = Date.now();
+      saveSettings();
+      io.emit('state-update', liveState);
+      io.emit('music-command', { action: 'stop' });
+      return null;
+    }
+
+    const currentId = liveState.music.currentTrackId;
+    const currentIdx = list.findIndex(t => t.id === currentId);
+
+    // Si terminó una canción automáticamente y loopMode === 'one', repetir la misma canción
+    if (options.isAutoEnded && liveState.music.loopMode === 'one') {
+      const currentTrack = (currentIdx !== -1 ? list[currentIdx] : null) || musicData.tracks.find(t => t.id === currentId) || list[0];
+      if (currentTrack) {
+        triggerMusicTrackPlayback(currentTrack, { forceRestart: true, offsetSec: 0, triggerNotification: liveState.music.showNotificationOnChange !== false });
+        return currentTrack;
+      }
+    }
+
+    // Si es Volver Atrás (direction < 0) y tenemos historial reciente en modo aleatorio
+    if (direction < 0 && liveState.music.shuffle && musicPlayHistory.length > 0) {
+      while (musicPlayHistory.length > 0) {
+        const prevId = musicPlayHistory.pop();
+        const foundPrev = musicData.tracks.find(t => t.id === prevId);
+        if (foundPrev) {
+          triggerMusicTrackPlayback(foundPrev, { forceRestart: true, offsetSec: 0, fromPrevHistory: true });
+          return foundPrev;
+        }
+      }
+    }
+
+    let nextTrack = null;
+
+    if (liveState.music.shuffle && list.length > 1) {
+      const candidates = list.filter(t => t.id !== currentId);
+      nextTrack = candidates[Math.floor(Math.random() * candidates.length)] || list[0];
+    } else {
+      if (currentIdx === -1) {
+        nextTrack = list[0];
+      } else {
+        const rawNextIdx = currentIdx + direction;
+        if (options.isAutoEnded && rawNextIdx >= list.length && liveState.music.loopMode === 'off') {
+          // Fin de la playlist sin repetición
+          liveState.music.isPlaying = false;
+          liveState.music.pausedAtOffset = 0;
+          liveState.music.updatedAt = Date.now();
+          saveSettings();
+          io.emit('state-update', liveState);
+          io.emit('music-command', { action: 'stop' });
+          return null;
+        }
+        const wrappedIdx = ((rawNextIdx % list.length) + list.length) % list.length;
+        nextTrack = list[wrappedIdx];
+      }
+    }
+
+    if (nextTrack) {
+      triggerMusicTrackPlayback(nextTrack, { forceRestart: true, offsetSec: 0 });
+    }
+    return nextTrack;
+  }
+
+  socket.on('music-add-track', (data, callback) => {
+    if (!isAuthorized() || !data || !data.url) return;
+    const newTrack = {
+      id: data.id || `track-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      title: String(data.title || 'Canción Sin Título').trim(),
+      artist: String(data.artist || 'Artista Desconocido').trim(),
+      album: String(data.album || '').trim(),
+      duration: Number(data.duration) || 0,
+      url: String(data.url).trim(),
+      coverUrl: String(data.coverUrl || '').trim(),
+      filename: String(data.filename || '').trim(),
+      createdAt: Date.now()
+    };
+
+    musicData.tracks.push(newTrack);
+
+    // Agregar a la playlist solicitada y también a la playlist general si corresponde
+    const targetPlaylistId = data.playlistId || liveState.music.activePlaylistId || 'playlist-default';
+    musicData.playlists.forEach(pl => {
+      if (pl.id === targetPlaylistId || (targetPlaylistId === '__all__' && pl.id === 'playlist-default')) {
+        if (!pl.trackIds.includes(newTrack.id)) {
+          pl.trackIds.push(newTrack.id);
+          pl.updatedAt = Date.now();
+        }
+      }
+    });
+
+    if (!liveState.music.currentTrackId) {
+      liveState.music.currentTrackId = newTrack.id;
+      liveState.music.currentTrack = { ...newTrack };
+      saveSettings();
+      io.emit('state-update', liveState);
+    }
+
+    saveMusicData(musicData);
+    io.emit('music-data-updated', musicData);
+    if (typeof callback === 'function') callback({ success: true, track: newTrack, musicData });
+  });
+
+  socket.on('music-update-track', (data, callback) => {
+    if (!isAuthorized() || !data || !data.id) return;
+    const idx = musicData.tracks.findIndex(t => t.id === data.id);
+    if (idx === -1) {
+      if (typeof callback === 'function') callback({ success: false, error: 'Canción no encontrada' });
+      return;
+    }
+
+    const curr = musicData.tracks[idx];
+    musicData.tracks[idx] = {
+      ...curr,
+      title: typeof data.title === 'string' ? data.title.trim() || curr.title : curr.title,
+      artist: typeof data.artist === 'string' ? data.artist.trim() || curr.artist : curr.artist,
+      album: typeof data.album === 'string' ? data.album.trim() : curr.album,
+      coverUrl: typeof data.coverUrl === 'string' ? data.coverUrl.trim() : curr.coverUrl,
+      duration: typeof data.duration === 'number' && data.duration > 0 ? data.duration : curr.duration,
+      updatedAt: Date.now()
+    };
+
+    saveMusicData(musicData);
+    io.emit('music-data-updated', musicData);
+
+    if (liveState.music.currentTrackId === data.id) {
+      liveState.music.currentTrack = { ...musicData.tracks[idx] };
+      saveSettings();
+      io.emit('state-update', liveState);
+    }
+
+    if (typeof callback === 'function') callback({ success: true, track: musicData.tracks[idx] });
+  });
+
+  socket.on('music-delete-track', (trackId, callback) => {
+    if (!isAuthorized() || !trackId) return;
+    musicData.tracks = musicData.tracks.filter(t => t.id !== trackId);
+    musicData.playlists.forEach(pl => {
+      pl.trackIds = (pl.trackIds || []).filter(id => id !== trackId);
+    });
+    saveMusicData(musicData);
+    io.emit('music-data-updated', musicData);
+
+    if (liveState.music.currentTrackId === trackId) {
+      const nextList = getOrderedTracksForActivePlaylist(liveState.music.activePlaylistId);
+      if (liveState.music.isPlaying && nextList.length > 0) {
+        triggerMusicTrackPlayback(nextList[0], { forceRestart: true, offsetSec: 0 });
+      } else {
+        liveState.music.isPlaying = false;
+        liveState.music.currentTrackId = nextList[0] ? nextList[0].id : null;
+        liveState.music.currentTrack = nextList[0] ? { ...nextList[0] } : null;
+        liveState.music.pausedAtOffset = 0;
+        saveSettings();
+        io.emit('state-update', liveState);
+        io.emit('music-command', { action: 'stop' });
+      }
+    }
+
+    if (typeof callback === 'function') callback({ success: true, id: trackId });
+  });
+
+  socket.on('music-create-playlist', (data, callback) => {
+    if (!isAuthorized() || !data || !data.name) return;
+    const newPl = {
+      id: `playlist-${Date.now()}-${Math.random().toString(36).substring(2, 5)}`,
+      name: String(data.name).trim(),
+      description: String(data.description || '').trim(),
+      trackIds: Array.isArray(data.trackIds) ? data.trackIds : [],
+      createdAt: Date.now(),
+      updatedAt: Date.now()
+    };
+    musicData.playlists.push(newPl);
+    liveState.music.activePlaylistId = newPl.id;
+    saveMusicData(musicData);
+    saveSettings();
+    io.emit('music-data-updated', musicData);
+    io.emit('state-update', liveState);
+    if (typeof callback === 'function') callback({ success: true, playlist: newPl });
+  });
+
+  socket.on('music-update-playlist', (data, callback) => {
+    if (!isAuthorized() || !data || !data.id) return;
+    const pl = musicData.playlists.find(p => p.id === data.id);
+    if (!pl) return;
+    if (typeof data.name === 'string' && data.name.trim()) pl.name = data.name.trim();
+    if (typeof data.description === 'string') pl.description = data.description.trim();
+    if (Array.isArray(data.trackIds)) {
+      pl.trackIds = data.trackIds.filter(id => musicData.tracks.some(t => t.id === id));
+    }
+    pl.updatedAt = Date.now();
+    saveMusicData(musicData);
+    io.emit('music-data-updated', musicData);
+    if (typeof callback === 'function') callback({ success: true, playlist: pl });
+  });
+
+  socket.on('music-delete-playlist', (playlistId, callback) => {
+    if (!isAuthorized() || !playlistId || playlistId === 'playlist-default') return;
+    musicData.playlists = musicData.playlists.filter(p => p.id !== playlistId);
+    if (liveState.music.activePlaylistId === playlistId) {
+      liveState.music.activePlaylistId = 'playlist-default';
+      saveSettings();
+      io.emit('state-update', liveState);
+    }
+    saveMusicData(musicData);
+    io.emit('music-data-updated', musicData);
+    if (typeof callback === 'function') callback({ success: true, id: playlistId });
+  });
+
+  socket.on('music-add-to-playlist', ({ playlistId, trackId }, callback) => {
+    if (!isAuthorized() || !playlistId || !trackId) return;
+    const pl = musicData.playlists.find(p => p.id === playlistId);
+    const trackExists = musicData.tracks.some(t => t.id === trackId);
+    if (pl && trackExists) {
+      if (!pl.trackIds.includes(trackId)) {
+        pl.trackIds.push(trackId);
+        pl.updatedAt = Date.now();
+        saveMusicData(musicData);
+        io.emit('music-data-updated', musicData);
+      }
+    }
+    if (typeof callback === 'function') callback({ success: true, playlist: pl });
+  });
+
+  socket.on('music-remove-from-playlist', ({ playlistId, trackId }, callback) => {
+    if (!isAuthorized() || !playlistId || !trackId) return;
+    const pl = musicData.playlists.find(p => p.id === playlistId);
+    if (pl) {
+      pl.trackIds = (pl.trackIds || []).filter(id => id !== trackId);
+      pl.updatedAt = Date.now();
+      saveMusicData(musicData);
+      io.emit('music-data-updated', musicData);
+    }
+    if (typeof callback === 'function') callback({ success: true, playlist: pl });
+  });
+
+  socket.on('music-reorder-playlist', ({ playlistId, trackIds }, callback) => {
+    if (!isAuthorized() || !Array.isArray(trackIds)) return;
+    if (playlistId === '__all__') {
+      // Reordenar biblioteca general
+      const map = new Map();
+      musicData.tracks.forEach(t => map.set(t.id, t));
+      const reordered = [];
+      trackIds.forEach(id => {
+        if (map.has(id)) {
+          reordered.push(map.get(id));
+          map.delete(id);
+        }
+      });
+      map.forEach(t => reordered.push(t));
+      musicData.tracks = reordered;
+    } else {
+      const pl = musicData.playlists.find(p => p.id === (playlistId || liveState.music.activePlaylistId));
+      if (pl) {
+        const validIds = trackIds.filter(id => musicData.tracks.some(t => t.id === id));
+        pl.trackIds = validIds;
+        pl.updatedAt = Date.now();
+      }
+    }
+    saveMusicData(musicData);
+    io.emit('music-data-updated', musicData);
+    if (typeof callback === 'function') callback({ success: true });
+  });
+
+  socket.on('music-select-playlist', ({ playlistId, autoPlayFirst = false }, callback) => {
+    if (!isAuthorized() || !playlistId) return;
+    liveState.music.activePlaylistId = playlistId;
+    const list = getOrderedTracksForActivePlaylist(playlistId);
+    if (autoPlayFirst && list.length > 0) {
+      triggerMusicTrackPlayback(list[0], { forceRestart: true, offsetSec: 0 });
+    } else {
+      if ((!liveState.music.currentTrackId || !list.some(t => t.id === liveState.music.currentTrackId)) && list.length > 0 && !liveState.music.isPlaying) {
+        liveState.music.currentTrackId = list[0].id;
+        liveState.music.currentTrack = { ...list[0] };
+        liveState.music.pausedAtOffset = 0;
+      }
+      liveState.music.updatedAt = Date.now();
+      saveSettings();
+      io.emit('state-update', liveState);
+    }
+    if (typeof callback === 'function') callback({ success: true, activePlaylistId: playlistId });
+  });
+
+  socket.on('music-play', (data = {}, callback) => {
+    const cb = typeof data === 'function' ? data : callback;
+    if (!isAuthorized()) return;
+
+    if (data && data.playlistId) {
+      liveState.music.activePlaylistId = data.playlistId;
+    }
+
+    let targetTrack = null;
+    let isResumingSame = false;
+
+    if (data && data.trackId) {
+      targetTrack = musicData.tracks.find(t => t.id === data.trackId);
+      if (targetTrack && liveState.music.currentTrackId === targetTrack.id && !data.forceRestart) {
+        isResumingSame = true;
+      }
+    } else if (liveState.music.currentTrackId) {
+      targetTrack = musicData.tracks.find(t => t.id === liveState.music.currentTrackId);
+      isResumingSame = true;
+    }
+
+    if (!targetTrack) {
+      const list = getOrderedTracksForActivePlaylist(liveState.music.activePlaylistId);
+      targetTrack = list[0] || musicData.tracks[0] || null;
+      isResumingSame = false;
+    }
+
+    if (!targetTrack) {
+      if (typeof cb === 'function') cb({ success: false, error: 'No hay canciones en la playlist' });
+      return;
+    }
+
+    const offsetSec = (typeof data.offsetSec === 'number')
+      ? data.offsetSec
+      : (isResumingSame ? (liveState.music.pausedAtOffset || 0) : 0);
+
+    triggerMusicTrackPlayback(targetTrack, {
+      forceRestart: !isResumingSame || !!data.forceRestart,
+      offsetSec,
+      triggerNotification: data.triggerNotification !== undefined
+        ? !!data.triggerNotification
+        : (!isResumingSame && liveState.music.showNotificationOnChange !== false)
+    });
+
+    if (typeof cb === 'function') cb({ success: true, music: liveState.music });
+  });
+
+  socket.on('music-pause', (data = {}, callback) => {
+    const cb = typeof data === 'function' ? data : callback;
+    if (!isAuthorized()) return;
+    liveState.music.isPlaying = false;
+    if (data && typeof data.currentTime === 'number' && data.currentTime >= 0) {
+      liveState.music.pausedAtOffset = data.currentTime;
+    } else if (liveState.music.startedAt) {
+      liveState.music.pausedAtOffset = Math.max(0, (Date.now() - liveState.music.startedAt) / 1000);
+    }
+    liveState.music.updatedAt = Date.now();
+    saveSettings();
+    io.emit('state-update', liveState);
+    io.emit('music-command', {
+      action: 'pause',
+      offsetSec: liveState.music.pausedAtOffset
+    });
+    if (typeof cb === 'function') cb({ success: true, music: liveState.music });
+  });
+
+  socket.on('music-stop', (data = {}, callback) => {
+    const cb = typeof data === 'function' ? data : callback;
+    if (!isAuthorized()) return;
+    liveState.music.isPlaying = false;
+    liveState.music.pausedAtOffset = 0;
+    liveState.music.startedAt = null;
+    liveState.music.notificationVisible = false;
+    liveState.music.updatedAt = Date.now();
+    saveSettings();
+    io.emit('state-update', liveState);
+    io.emit('music-command', { action: 'stop' });
+    if (typeof cb === 'function') cb({ success: true, music: liveState.music });
+  });
+
+  socket.on('music-seek', (data = {}, callback) => {
+    if (!isAuthorized() || typeof data.currentTime !== 'number') return;
+    const seekSec = Math.max(0, data.currentTime);
+    liveState.music.pausedAtOffset = seekSec;
+    liveState.music.startedAt = Date.now() - Math.round(seekSec * 1000);
+    liveState.music.updatedAt = Date.now();
+    saveSettings();
+    io.emit('music-command', {
+      action: 'seek',
+      offsetSec: seekSec,
+      isPlaying: liveState.music.isPlaying
+    });
+    if (typeof callback === 'function') callback({ success: true, offsetSec: seekSec });
+  });
+
+  socket.on('music-next', (data = {}, callback) => {
+    const cb = typeof data === 'function' ? data : callback;
+    if (!isAuthorized()) return;
+    const nextTrack = advanceMusicTrackOnServer(1, { isAutoEnded: false });
+    if (typeof cb === 'function') cb({ success: !!nextTrack, track: nextTrack });
+  });
+
+  socket.on('music-prev', (data = {}, callback) => {
+    const cb = typeof data === 'function' ? data : callback;
+    if (!isAuthorized()) return;
+    const prevTrack = advanceMusicTrackOnServer(-1, { isAutoEnded: false });
+    if (typeof cb === 'function') cb({ success: !!prevTrack, track: prevTrack });
+  });
+
+  // Notificación cuando una pista termina (desde el Panel de Host o desde OBS /overlay)
+  socket.on('music-track-ended', (data = {}) => {
+    if (!liveState.music.isPlaying) return;
+    if (data && data.trackId && liveState.music.currentTrackId && data.trackId !== liveState.music.currentTrackId) {
+      return;
+    }
+    const now = Date.now();
+    if (now - (liveState.music.lastAutoAdvanceAt || 0) < 1500) {
+      return;
+    }
+    liveState.music.lastAutoAdvanceAt = now;
+
+    if (liveState.music.autoplay !== false) {
+      advanceMusicTrackOnServer(1, { isAutoEnded: true });
+    } else {
+      liveState.music.isPlaying = false;
+      liveState.music.pausedAtOffset = 0;
+      liveState.music.updatedAt = now;
+      saveSettings();
+      io.emit('state-update', liveState);
+      io.emit('music-command', { action: 'stop' });
+    }
+  });
+
+  socket.on('music-update-settings', (data = {}, callback) => {
+    if (!isAuthorized() || !data) return;
+    let volumeChanged = false;
+    if (typeof data.volume === 'number') {
+      liveState.music.volume = Math.max(0, Math.min(100, Math.round(data.volume)));
+      volumeChanged = true;
+    }
+    if (typeof data.isMuted === 'boolean') {
+      liveState.music.isMuted = data.isMuted;
+      volumeChanged = true;
+    }
+    if (typeof data.autoplay === 'boolean') {
+      liveState.music.autoplay = data.autoplay;
+    }
+    if (typeof data.shuffle === 'boolean') {
+      liveState.music.shuffle = data.shuffle;
+    }
+    if (['playlist', 'one', 'off'].includes(data.loopMode)) {
+      liveState.music.loopMode = data.loopMode;
+    }
+    if (typeof data.showNotificationOnChange === 'boolean') {
+      liveState.music.showNotificationOnChange = data.showNotificationOnChange;
+    }
+    if (typeof data.notificationDurationSec === 'number') {
+      liveState.music.notificationDurationSec = Math.max(0, Math.min(60, data.notificationDurationSec));
+    }
+    liveState.music.updatedAt = Date.now();
+    saveSettings();
+    io.emit('state-update', liveState);
+    if (volumeChanged) {
+      io.emit('music-command', {
+        action: 'volume',
+        volume: liveState.music.volume,
+        isMuted: liveState.music.isMuted
+      });
+    }
+    if (typeof callback === 'function') callback({ success: true, music: liveState.music });
+  });
+
+  socket.on('music-show-notification', (data = {}, callback) => {
+    const cb = typeof data === 'function' ? data : callback;
+    if (!isAuthorized()) return;
+    const track = liveState.music.currentTrack || musicData.tracks.find(t => t.id === liveState.music.currentTrackId) || musicData.tracks[0];
+    if (!track) {
+      if (typeof cb === 'function') cb({ success: false, error: 'No hay canción seleccionada' });
+      return;
+    }
+    liveState.music.notificationVisible = true;
+    io.emit('music-now-playing-notification', {
+      track,
+      playlistName: (musicData.playlists.find(p => p.id === liveState.music.activePlaylistId)?.name) || 'Playlist General Stream',
+      durationSec: typeof data.durationSec === 'number' ? data.durationSec : liveState.music.notificationDurationSec,
+      timestamp: Date.now()
+    });
+    if (typeof cb === 'function') cb({ success: true, track });
+  });
+
+  socket.on('music-hide-notification', (data = {}, callback) => {
+    const cb = typeof data === 'function' ? data : callback;
+    if (!isAuthorized()) return;
+    liveState.music.notificationVisible = false;
+    io.emit('music-hide-now-playing');
+    if (typeof cb === 'function') cb({ success: true });
   });
 
   // 5.c. Overlay Superior Dinámico BirraVerde (HUD y Marquesina)

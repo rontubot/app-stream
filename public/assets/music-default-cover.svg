@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <defs>
+    <radialGradient id="bgGrad" cx="50%" cy="50%" r="70%">
+      <stop offset="0%" stop-color="#11261c"/>
+      <stop offset="55%" stop-color="#0a131a"/>
+      <stop offset="100%" stop-color="#05080c"/>
+    </radialGradient>
+    <linearGradient id="neonRim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#00ff66"/>
+      <stop offset="50%" stop-color="#06b6d4"/>
+      <stop offset="100%" stop-color="#00ff66"/>
+    </linearGradient>
+    <radialGradient id="labelGrad" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#00ff66"/>
+      <stop offset="70%" stop-color="#059669"/>
+      <stop offset="100%" stop-color="#064e3b"/>
+    </radialGradient>
+  </defs>
+  <rect width="240" height="240" rx="28" fill="url(#bgGrad)"/>
+  <rect x="3" y="3" width="234" height="234" rx="25" fill="none" stroke="url(#neonRim)" stroke-width="3" stroke-opacity="0.55"/>
+  <!-- Vinyl Disc -->
+  <circle cx="120" cy="120" r="88" fill="#090d12" stroke="#1e293b" stroke-width="2"/>
+  <circle cx="120" cy="120" r="76" fill="none" stroke="#1e293b" stroke-width="1" stroke-dasharray="18 8"/>
+  <circle cx="120" cy="120" r="64" fill="none" stroke="#00ff66" stroke-width="1.2" stroke-opacity="0.35" stroke-dasharray="28 14"/>
+  <circle cx="120" cy="120" r="52" fill="none" stroke="#06b6d4" stroke-width="1" stroke-opacity="0.3" stroke-dasharray="14 10"/>
+  <!-- Center Label -->
+  <circle cx="120" cy="120" r="36" fill="url(#labelGrad)" stroke="#00ff66" stroke-width="2"/>
+  <!-- Music Note Icon -->
+  <path d="M114 132V104L134 99V127" fill="none" stroke="#05080c" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="109" cy="132" r="6" fill="#05080c"/>
+  <circle cx="129" cy="127" r="6" fill="#05080c"/>
+</svg>
