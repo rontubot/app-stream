@@ -119,7 +119,7 @@
     syncAllMulticamAudioState();
   }
 
-  const isMulticamEmbeddedPreview = (window.self !== window.top) || new URLSearchParams(window.location.search).get('preview') === '1';
+  const isMulticamEmbeddedPreview = new URLSearchParams(window.location.search).get('preview') === '1';
 
   function syncAllMulticamAudioState() {
     const globalMuted = !!(isMasterMuted || currentSettings.audioMutedOverall || isMulticamEmbeddedPreview);

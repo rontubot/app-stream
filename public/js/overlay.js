@@ -1067,8 +1067,8 @@ function playTTS(text, user, options = {}) {
   if (isMasterMuted || (typeof multicamSettingsCurrent !== 'undefined' && multicamSettingsCurrent.audioMutedOverall)) {
     return;
   }
-  // Si es el iframe de vista previa del panel, mostrar la animación visual pero no duplicar la voz
-  if (window.self !== window.top || new URLSearchParams(window.location.search).get('preview') === '1') {
+  // Si es el iframe de vista previa del panel (?preview=1), mostrar la animación visual pero no duplicar la voz
+  if (new URLSearchParams(window.location.search).get('preview') === '1') {
     startCornerAudioVectorAnimation(4200);
     return;
   }
@@ -1431,7 +1431,8 @@ function applyMulticamSettings(settings) {
   syncAllOverlayAudioState();
 }
 
-const isOverlayEmbeddedPreview = (window.self !== window.top) || new URLSearchParams(window.location.search).get('preview') === '1';
+// Solo es vista previa incrustada del Panel de Host cuando la URL lleva explícitamente ?preview=1
+const isOverlayEmbeddedPreview = new URLSearchParams(window.location.search).get('preview') === '1';
 
 function syncAllOverlayAudioState() {
   const globalMuted = !!(isMasterMuted || multicamSettingsCurrent.audioMutedOverall || isOverlayEmbeddedPreview);
@@ -1489,8 +1490,9 @@ function syncAllOverlayAudioState() {
     }
   });
 
-  // 3. Nivel DOM global: asegurar que todo elemento <audio> en el documento respete el estado
-  document.querySelectorAll('audio').forEach(audioElem => {
+  // 3. Nivel DOM de Multicam: afectar ÚNICAMENTE a los elementos <audio> de #audio-container (NUNCA a #obs-music-audio)
+  document.querySelectorAll('#audio-container audio').forEach(audioElem => {
+    if (audioElem.id === 'obs-music-audio') return;
     const peerId = (audioElem.id || '').replace(/^audio-/, '');
     const peer = multicamKnownPeers.get(peerId);
     const isHost = !!(peer && (peer.isHost || peer.role === 'host'));
@@ -1513,6 +1515,10 @@ function syncAllOverlayAudioState() {
       }
     }
   });
+
+  if (typeof applyObsMusicVolume === 'function') {
+    applyObsMusicVolume();
+  }
 }
 
 socket.on('master-mute-changed', (data) => {
@@ -2067,16 +2073,83 @@ let lastNotifiedPlayKeyOnObs = null;
 
 function applyObsMusicVolume() {
   if (!obsMusicAudio) return;
-  // Si este overlay está incrustado como vista previa miniatura en el Panel de Host, silenciar el audio del iframe
+  // Solo silenciar si es el mini-monitor con ?preview=1 o si el usuario silenció explícitamente la música
   const muted = !!(
     isOverlayEmbeddedPreview ||
     isMasterMuted ||
-    (typeof multicamSettingsCurrent !== 'undefined' && multicamSettingsCurrent.audioMutedOverall) ||
     currentObsMusicState.isMuted
   );
   const vol = typeof currentObsMusicState.volume === 'number' ? currentObsMusicState.volume : 75;
   obsMusicAudio.muted = muted;
   obsMusicAudio.volume = muted ? 0 : Math.max(0, Math.min(1, vol / 100));
+}
+
+function showOverlayAudioUnlockPrompt() {
+  if (isOverlayEmbeddedPreview) return;
+  let banner = document.getElementById('obs-audio-unlock-banner');
+  if (!banner) {
+    banner = document.createElement('div');
+    banner.id = 'obs-audio-unlock-banner';
+    banner.style.cssText = 'position:fixed;top:18px;right:18px;z-index:200000;background:rgba(6,16,12,0.96);border:2px solid #00ff66;color:#00ff66;padding:10px 18px;border-radius:12px;font-family:Chakra Petch,sans-serif;font-size:14px;font-weight:800;cursor:pointer;pointer-events:auto;box-shadow:0 0 25px rgba(0,255,102,0.45);display:flex;align-items:center;gap:8px;';
+    banner.innerHTML = '<span>🔊 Haz clic aquí en /overlay para activar el audio del navegador</span>';
+    document.body.appendChild(banner);
+    banner.addEventListener('click', () => {
+      banner.remove();
+      if (obsMusicAudio && currentObsMusicState.isPlaying) {
+        applyObsMusicVolume();
+        obsMusicAudio.play().catch(() => {});
+      }
+    });
+  }
+}
+
+function clearOverlayAudioUnlockPrompt() {
+  const banner = document.getElementById('obs-audio-unlock-banner');
+  if (banner) banner.remove();
+}
+
+['click', 'pointerdown', 'keydown', 'touchstart'].forEach((evtName) => {
+  window.addEventListener(evtName, () => {
+    clearOverlayAudioUnlockPrompt();
+    if (!isOverlayEmbeddedPreview && obsMusicAudio && currentObsMusicState.isPlaying && obsMusicAudio.paused) {
+      applyObsMusicVolume();
+      obsMusicAudio.play().catch(() => {});
+    }
+  }, { passive: true });
+});
+
+function loadAndPlayObsMusicTrack(trackUrl, targetOffsetSec = 0) {
+  if (!obsMusicAudio || !trackUrl || isOverlayEmbeddedPreview) return;
+  applyObsMusicVolume();
+
+  const currentTrackUrl = obsMusicAudio.getAttribute('data-track-url') || '';
+  const isNewUrl = currentTrackUrl !== trackUrl;
+
+  if (isNewUrl) {
+    obsMusicAudio.setAttribute('data-track-url', trackUrl);
+    obsMusicAudio.src = trackUrl;
+    if (targetOffsetSec > 0.5) {
+      obsMusicAudio.addEventListener('loadedmetadata', () => {
+        try { obsMusicAudio.currentTime = targetOffsetSec; } catch (e) {}
+      }, { once: true });
+    }
+  } else if (typeof targetOffsetSec === 'number' && Math.abs((obsMusicAudio.currentTime || 0) - targetOffsetSec) > 2.0) {
+    if (obsMusicAudio.readyState >= 1) {
+      try { obsMusicAudio.currentTime = targetOffsetSec; } catch (e) {}
+    }
+  }
+
+  const playPromise = obsMusicAudio.play();
+  if (playPromise && typeof playPromise.then === 'function') {
+    playPromise.then(() => {
+      clearOverlayAudioUnlockPrompt();
+    }).catch((err) => {
+      console.warn('[Overlay Music] Autoplay bloqueado por el navegador hasta hacer clic en /overlay:', err.message);
+      if (err && err.name === 'NotAllowedError') {
+        showOverlayAudioUnlockPrompt();
+      }
+    });
+  }
 }
 
 function showMusicNowPlayingHud(track, durationSec = 8) {
@@ -2174,7 +2247,7 @@ socket.on('music-command', (cmd) => {
       }
     }
 
-    // Si es el iframe de vista previa dentro del Panel de Host, NUNCA reproducir sonido para evitar eco
+    // Si es el iframe de vista previa (?preview=1) dentro del Panel de Host, NUNCA reproducir sonido para evitar eco
     if (isOverlayEmbeddedPreview) {
       obsMusicAudio.muted = true;
       obsMusicAudio.volume = 0;
@@ -2184,20 +2257,11 @@ socket.on('music-command', (cmd) => {
       return;
     }
 
-    const fullUrl = window.location.origin + cmd.track.url;
-    if (obsMusicAudio.src !== fullUrl) {
-      obsMusicAudio.src = cmd.track.url;
-    }
-    if (typeof cmd.offsetSec === 'number' && Math.abs((obsMusicAudio.currentTime || 0) - cmd.offsetSec) > 1.5) {
-      try { obsMusicAudio.currentTime = cmd.offsetSec; } catch (e) {}
-    }
-    obsMusicAudio.play().catch((err) => {
-      console.warn('[Overlay Music] Autoplay pendiente de interacción:', err.message);
-    });
+    loadAndPlayObsMusicTrack(cmd.track.url, typeof cmd.offsetSec === 'number' ? cmd.offsetSec : 0);
   } else if (cmd.action === 'pause') {
     currentObsMusicState.isPlaying = false;
     obsMusicAudio.pause();
-    if (!isOverlayEmbeddedPreview && typeof cmd.offsetSec === 'number') {
+    if (!isOverlayEmbeddedPreview && typeof cmd.offsetSec === 'number' && obsMusicAudio.readyState >= 1) {
       try { obsMusicAudio.currentTime = cmd.offsetSec; } catch (e) {}
     }
   } else if (cmd.action === 'stop') {
@@ -2206,7 +2270,7 @@ socket.on('music-command', (cmd) => {
     try { obsMusicAudio.currentTime = 0; } catch (e) {}
     hideMusicNowPlayingHud();
   } else if (cmd.action === 'seek' && typeof cmd.offsetSec === 'number') {
-    if (!isOverlayEmbeddedPreview) {
+    if (!isOverlayEmbeddedPreview && obsMusicAudio.readyState >= 1) {
       try { obsMusicAudio.currentTime = cmd.offsetSec; } catch (e) {}
     }
   } else if (cmd.action === 'volume') {
@@ -2237,7 +2301,7 @@ function updateOverlayMusicFromState(music) {
       showMusicNowPlayingHud(track, music.notificationDurationSec);
     }
 
-    // Si es el iframe de vista previa incrustado en el Panel de Host, NUNCA reproducir audio
+    // Si es el iframe de vista previa (?preview=1) incrustado en el Panel de Host, NUNCA reproducir audio
     if (isOverlayEmbeddedPreview) {
       obsMusicAudio.muted = true;
       obsMusicAudio.volume = 0;
@@ -2247,21 +2311,14 @@ function updateOverlayMusicFromState(music) {
       return;
     }
 
-    const fullUrl = window.location.origin + track.url;
-    const isNewTrackSrc = obsMusicAudio.src !== fullUrl;
-    if (isNewTrackSrc) {
-      obsMusicAudio.src = track.url;
-    }
-
     let targetOffset = typeof music.pausedAtOffset === 'number' ? music.pausedAtOffset : 0;
     if (typeof music.startedAt === 'number' && music.startedAt > 0) {
       targetOffset = Math.max(0, (Date.now() - music.startedAt) / 1000);
     }
-    if (isNewTrackSrc && targetOffset > 0) {
-      try { obsMusicAudio.currentTime = targetOffset; } catch (e) {}
-    }
-    if (obsMusicAudio.paused) {
-      obsMusicAudio.play().catch(() => {});
+
+    const currentTrackUrl = obsMusicAudio.getAttribute('data-track-url') || '';
+    if (currentTrackUrl !== track.url || obsMusicAudio.paused) {
+      loadAndPlayObsMusicTrack(track.url, targetOffset);
     }
   } else {
     if (!obsMusicAudio.paused) {

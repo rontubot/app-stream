@@ -1867,7 +1867,9 @@ async function syncDataFromDatabase() {
       const s = dbData.settings;
       if (typeof s.scale === 'number') liveState.scale = s.scale;
       if (typeof s.defaultAutoHide === 'number') liveState.defaultAutoHide = s.defaultAutoHide;
-      if (typeof s.masterMuted === 'boolean') liveState.masterMuted = s.masterMuted;
+      // Garantizar que /overlay siempre inicie con audio activo al sincronizar
+      liveState.masterMuted = false;
+      multicamSettings.audioMutedOverall = false;
       if (s.topHud) liveState.topHud = { ...liveState.topHud, ...s.topHud };
       if (s.chatOverlay) liveState.chatOverlay = { ...liveState.chatOverlay, ...s.chatOverlay };
       if (s.eventCountdown) liveState.eventCountdown = { ...liveState.eventCountdown, ...s.eventCountdown };
@@ -1905,7 +1907,7 @@ async function syncDataFromDatabase() {
 
     // 4. Sincronizar Multicam
     if (dbData.multicam && typeof dbData.multicam === 'object') {
-      multicamSettings = { ...multicamSettings, ...dbData.multicam };
+      multicamSettings = { ...multicamSettings, ...dbData.multicam, audioMutedOverall: false };
       saveMulticamSettings(false);
       io.emit('multicam-settings-updated', multicamSettings);
       changed = true;
@@ -3120,6 +3122,15 @@ io.on('connection', async (socket) => {
     liveState.music.currentTrackId = track.id;
     liveState.music.currentTrack = { ...track };
     liveState.music.isPlaying = true;
+    liveState.music.isMuted = false;
+    // Asegurar que /overlay no esté muteado globalmente al darle Play a la música
+    if (liveState.masterMuted || multicamSettings.audioMutedOverall) {
+      liveState.masterMuted = false;
+      multicamSettings.audioMutedOverall = false;
+      saveMulticamSettings();
+      io.emit('master-mute-changed', { muted: false });
+      io.emit('multicam-settings-updated', multicamSettings);
+    }
     const offsetSec = (typeof options.offsetSec === 'number' && options.offsetSec >= 0) ? options.offsetSec : 0;
     liveState.music.pausedAtOffset = offsetSec;
     liveState.music.startedAt = Date.now() - Math.round(offsetSec * 1000);
