@@ -2993,17 +2993,28 @@ const textToggleMainEventForm = document.getElementById('text-toggle-main-event-
 const iconToggleMainEventForm = document.getElementById('icon-toggle-main-event-form');
 const mainEventCdFormPanel = document.getElementById('main-event-cd-form-panel');
 
+const inputMainEventId = document.getElementById('input-main-event-id');
 const inputMainEventTitle = document.getElementById('input-main-event-title');
 const inputMainEventDate = document.getElementById('input-main-event-date');
 const inputMainEventTime = document.getElementById('input-main-event-time');
 const inputMainEventDesc = document.getElementById('input-main-event-desc');
 const inputMainEventImage = document.getElementById('input-main-event-image');
+const inputMainEventPublished = document.getElementById('input-main-event-published');
 const fileMainEventImage = document.getElementById('file-main-event-image');
 const imgMainEventPreview = document.getElementById('img-main-event-preview');
 const btnMainClearEventImage = document.getElementById('btn-main-clear-event-image');
 const btnMainResetEvent = document.getElementById('btn-main-reset-event');
 const btnMainSaveEvent = document.getElementById('btn-main-save-event');
+const textBtnMainSaveEvent = document.getElementById('text-btn-main-save-event');
 const btnMainSaveActivateEvent = document.getElementById('btn-main-save-activate-event');
+const textBtnMainSaveActivateEvent = document.getElementById('text-btn-main-save-activate-event');
+
+const eventEditorHeading = document.getElementById('event-editor-heading');
+const eventEditorModeBadge = document.getElementById('event-editor-mode-badge');
+const eventsScheduleTotalBadge = document.getElementById('events-schedule-total-badge');
+const eventsScheduleOnscreenBadge = document.getElementById('events-schedule-onscreen-badge');
+const eventsScheduleQueuedBadge = document.getElementById('events-schedule-queued-badge');
+const eventsScheduleList = document.getElementById('events-schedule-list');
 
 // Elementos en la Pestaña de Configuración
 const cfgEventCdStatusBadge = document.getElementById('cfg-event-cd-status-badge');
@@ -3025,6 +3036,8 @@ const btnCfgSaveEvent = document.getElementById('btn-cfg-save-event');
 const btnCfgSaveActivateEvent = document.getElementById('btn-cfg-save-activate-event');
 
 let isMainEventFormExpanded = true;
+let hasInitializedEventEditor = false;
+let isCreatingNewEventDraft = false;
 
 function getTodayDateString() {
   const now = new Date();
@@ -3059,6 +3072,274 @@ function computeTargetTimestampFromDateTime(dateStr, timeStr) {
   return target.getTime();
 }
 
+function getSortedEventsSchedule(evState) {
+  const raw = (evState && Array.isArray(evState.events)) ? evState.events : [];
+  const list = raw.map((item, idx) => {
+    const tDate = item.targetDate || getTodayDateString();
+    const tTime = item.targetTime || '22:00';
+    const ts = (typeof item.targetTimestamp === 'number' && !isNaN(item.targetTimestamp))
+      ? item.targetTimestamp
+      : computeTargetTimestampFromDateTime(tDate, tTime);
+    return {
+      ...item,
+      id: item.id || `event-item-${idx}`,
+      title: item.title || 'EVENTO ESPECIAL',
+      description: item.description || '',
+      image: item.image || '',
+      targetDate: tDate,
+      targetTime: tTime,
+      targetTimestamp: ts,
+      published: item.published !== false
+    };
+  });
+
+  list.sort((a, b) => {
+    const tsA = typeof a.targetTimestamp === 'number' ? a.targetTimestamp : Number.MAX_SAFE_INTEGER;
+    const tsB = typeof b.targetTimestamp === 'number' ? b.targetTimestamp : Number.MAX_SAFE_INTEGER;
+    if (tsA !== tsB) return tsA - tsB;
+    return (a.createdAt || 0) - (b.createdAt || 0);
+  });
+
+  return list;
+}
+
+function updateEventEditorModeBadges(editingEvent) {
+  if (editingEvent && editingEvent.id) {
+    if (eventEditorHeading) {
+      eventEditorHeading.textContent = `EDITANDO EVENTO: ${editingEvent.title || 'SIN TÍTULO'}`;
+    }
+    if (eventEditorModeBadge) {
+      eventEditorModeBadge.className = 'px-2 py-0.5 rounded bg-amber-400/20 text-amber-300 border border-amber-400/50 text-[10px] font-mono font-bold uppercase';
+      eventEditorModeBadge.textContent = 'MODO: EDITANDO EVENTO';
+    }
+    if (textBtnMainSaveEvent) {
+      textBtnMainSaveEvent.textContent = 'Guardar Cambios del Evento';
+    }
+    if (textBtnMainSaveActivateEvent) {
+      textBtnMainSaveActivateEvent.textContent = 'GUARDAR, PUBLICAR Y ACTIVAR EN ESPERA';
+    }
+  } else {
+    if (eventEditorHeading) {
+      eventEditorHeading.textContent = 'CREAR NUEVO EVENTO PARA EL CRONOGRAMA';
+    }
+    if (eventEditorModeBadge) {
+      eventEditorModeBadge.className = 'px-2 py-0.5 rounded bg-cyber-green/20 text-cyber-green border border-cyber-green/40 text-[10px] font-mono font-bold uppercase';
+      eventEditorModeBadge.textContent = 'MODO: NUEVO EVENTO';
+    }
+    if (textBtnMainSaveEvent) {
+      textBtnMainSaveEvent.textContent = 'Agregar al Cronograma';
+    }
+    if (textBtnMainSaveActivateEvent) {
+      textBtnMainSaveActivateEvent.textContent = 'CREAR, PUBLICAR Y ACTIVAR EN ESPERA';
+    }
+  }
+}
+
+function loadEventIntoEditor(item) {
+  if (!item) return;
+  isCreatingNewEventDraft = false;
+  if (inputMainEventId) inputMainEventId.value = item.id || '';
+  if (inputMainEventTitle) inputMainEventTitle.value = item.title || '';
+  if (inputCfgEventTitle) inputCfgEventTitle.value = item.title || '';
+  if (inputMainEventDesc) inputMainEventDesc.value = item.description || '';
+  if (inputCfgEventDesc) inputCfgEventDesc.value = item.description || '';
+  if (inputMainEventDate) inputMainEventDate.value = item.targetDate || getTodayDateString();
+  if (inputCfgEventDate) inputCfgEventDate.value = item.targetDate || getTodayDateString();
+  if (inputMainEventTime) inputMainEventTime.value = item.targetTime || '22:00';
+  if (inputCfgEventTime) inputCfgEventTime.value = item.targetTime || '22:00';
+  if (inputMainEventImage) inputMainEventImage.value = item.image || '';
+  if (inputCfgEventImage) inputCfgEventImage.value = item.image || '';
+  if (inputMainEventPublished) inputMainEventPublished.checked = item.published !== false;
+
+  const previewSrc = item.image || '/assets/logo-birraverde.png';
+  if (imgMainEventPreview) imgMainEventPreview.src = previewSrc;
+  if (imgCfgEventPreview) imgCfgEventPreview.src = previewSrc;
+
+  updateEventEditorModeBadges(item);
+  renderEventsScheduleList();
+}
+
+function formatAdminScheduleCountdown(targetTs) {
+  if (typeof targetTs !== 'number' || isNaN(targetTs)) return '⏳ --:--:--';
+  const remainingMs = targetTs - Date.now();
+  if (remainingMs <= 0) {
+    return '⚡ ¡TIEMPO COMPLETADO! (ESTAMOS POR EMPEZAR)';
+  }
+  const totalSec = Math.ceil(remainingMs / 1000);
+  const days = Math.floor(totalSec / 86400);
+  const hrs = String(Math.floor((totalSec % 86400) / 3600)).padStart(2, '0');
+  const mins = String(Math.floor((totalSec % 3600) / 60)).padStart(2, '0');
+  const secs = String(totalSec % 60).padStart(2, '0');
+  const daysPrefix = days > 0 ? `${days}d ` : '';
+  return `⏳ Faltan ${daysPrefix}${hrs}:${mins}:${secs}`;
+}
+
+function renderEventsScheduleList() {
+  if (!eventsScheduleList) return;
+  const evState = currentLiveState.eventCountdown || {};
+  const sorted = getSortedEventsSchedule(evState);
+  const publishedEvents = sorted.filter(e => e.published !== false);
+  const onScreenCount = Math.min(2, publishedEvents.length);
+  const queuedCount = Math.max(0, publishedEvents.length - 2);
+
+  if (eventsScheduleTotalBadge) {
+    eventsScheduleTotalBadge.textContent = `${sorted.length} ${sorted.length === 1 ? 'Evento' : 'Eventos'}`;
+  }
+  if (eventsScheduleOnscreenBadge) {
+    eventsScheduleOnscreenBadge.textContent = `🟢 ${onScreenCount}/2 en Pantalla`;
+  }
+  if (eventsScheduleQueuedBadge) {
+    eventsScheduleQueuedBadge.textContent = `⏳ ${queuedCount} en Cola`;
+  }
+
+  if (sorted.length === 0) {
+    eventsScheduleList.innerHTML = `
+      <div class="p-5 text-center bg-cyber-dark/60 border border-dashed border-cyber-border rounded-xl text-gray-400 text-xs font-chakra">
+        No hay eventos registrados en el cronograma. Completa el formulario de arriba y pulsa <strong class="text-cyber-green">"Agregar al Cronograma"</strong>.
+      </div>
+    `;
+    return;
+  }
+
+  const currentEditingId = inputMainEventId ? inputMainEventId.value : '';
+  let publishedRank = 0;
+
+  eventsScheduleList.innerHTML = '';
+  sorted.forEach((item, idx) => {
+    const isPublished = item.published !== false;
+    let statusBadgeHtml = '';
+    let cardBorderClass = 'border-cyber-border hover:border-cyber-green/50 bg-cyber-dark/75';
+
+    if (isPublished) {
+      publishedRank++;
+      if (publishedRank <= 2) {
+        statusBadgeHtml = `
+          <span class="px-2 py-0.5 rounded bg-cyber-green text-black text-[10px] font-mono font-extrabold uppercase shadow-[0_0_10px_rgba(0,255,102,0.5)]">
+            🟢 EN PANTALLA #${publishedRank} (PUBLICADO)
+          </span>
+        `;
+        cardBorderClass = 'border-cyber-green/70 bg-cyber-green/5 shadow-[0_0_15px_rgba(0,255,102,0.08)]';
+      } else {
+        const queuePos = publishedRank - 2;
+        statusBadgeHtml = `
+          <span class="px-2 py-0.5 rounded bg-amber-400/20 text-amber-300 border border-amber-400/60 text-[10px] font-mono font-extrabold uppercase">
+            ⏳ EN COLA #${queuePos} (PUBLICADO • ORDEN #${publishedRank})
+          </span>
+        `;
+        cardBorderClass = 'border-amber-400/50 bg-amber-500/5';
+      }
+    } else {
+      statusBadgeHtml = `
+        <span class="px-2 py-0.5 rounded bg-gray-800 text-gray-400 border border-gray-700 text-[10px] font-mono font-bold uppercase">
+          ⏸️ OCULTO / BORRADOR
+        </span>
+      `;
+    }
+
+    if (currentEditingId && currentEditingId === item.id) {
+      cardBorderClass += ' ring-2 ring-cyber-green';
+    }
+
+    const imgSrc = item.image || '/assets/logo-birraverde.png';
+    const countdownLabel = formatAdminScheduleCountdown(item.targetTimestamp);
+
+    const row = document.createElement('div');
+    row.className = `p-3.5 rounded-xl border transition-all flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3 ${cardBorderClass}`;
+    row.innerHTML = `
+      <div class="flex items-center gap-3.5 min-w-0 flex-1">
+        <div class="w-14 h-14 rounded-xl bg-black/70 border border-cyber-border flex items-center justify-center overflow-hidden shrink-0">
+          <img src="${escapeHtml(imgSrc)}" alt="" class="w-full h-full object-contain p-1">
+        </div>
+        <div class="min-w-0 flex-1 space-y-1">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="px-2 py-0.5 rounded bg-black/70 border border-cyber-border text-cyber-green text-[10px] font-mono font-bold">
+              CRONOGRAMA #${idx + 1}
+            </span>
+            ${statusBadgeHtml}
+            <span class="px-2 py-0.5 rounded bg-cyber-card border border-cyber-border text-gray-200 text-[10px] font-mono font-bold">
+              📅 ${escapeHtml(item.targetDate || 'HOY')} • 🕒 ${escapeHtml(item.targetTime || '22:00')} HS
+            </span>
+            <span class="schedule-item-live-cd px-2 py-0.5 rounded bg-black/60 border border-cyber-green/30 text-cyber-green text-[10px] font-mono font-bold" data-target-ts="${item.targetTimestamp || ''}">
+              ${countdownLabel}
+            </span>
+          </div>
+          <h4 class="text-sm sm:text-base font-rajdhani font-extrabold text-white uppercase tracking-wide truncate">
+            ${escapeHtml(item.title || 'EVENTO ESPECIAL')}
+          </h4>
+          ${item.description ? `<p class="text-xs text-gray-400 truncate">${escapeHtml(item.description)}</p>` : ''}
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 w-full lg:w-auto justify-end flex-wrap sm:flex-nowrap shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-cyber-border/50">
+        <button type="button" class="btn-sched-toggle-pub px-3 py-1.5 rounded-lg font-chakra font-extrabold text-[11px] uppercase transition-all flex items-center gap-1.5 cursor-pointer ${
+          isPublished
+            ? 'bg-amber-500/15 border border-amber-400/50 text-amber-300 hover:bg-amber-400 hover:text-black'
+            : 'bg-cyber-green text-black hover:bg-emerald-400 shadow-[0_0_10px_rgba(0,255,102,0.3)]'
+        }">
+          <i data-lucide="${isPublished ? 'eye-off' : 'eye'}" class="w-3.5 h-3.5"></i>
+          <span>${isPublished ? 'Quitar de Pantalla/Cola' : 'Publicar en Pantalla'}</span>
+        </button>
+
+        <button type="button" class="btn-sched-edit px-3 py-1.5 rounded-lg bg-cyber-card border border-cyber-border hover:border-cyber-green text-gray-200 hover:text-cyber-green font-chakra font-bold text-[11px] uppercase transition-all flex items-center gap-1.5 cursor-pointer">
+          <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
+          <span>Editar</span>
+        </button>
+
+        <button type="button" class="btn-sched-delete px-2.5 py-1.5 rounded-lg bg-red-600/15 border border-red-500/40 hover:bg-red-600 text-red-300 hover:text-white font-chakra font-bold text-[11px] uppercase transition-all flex items-center gap-1 cursor-pointer" title="Eliminar evento del cronograma">
+          <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+        </button>
+      </div>
+    `;
+
+    const btnTogglePub = row.querySelector('.btn-sched-toggle-pub');
+    btnTogglePub.addEventListener('click', () => {
+      const nextPublished = !isPublished;
+      const payload = {
+        togglePublishEventId: item.id,
+        published: nextPublished
+      };
+      socket.emit('update-event-countdown', payload);
+      fetch('/api/event-countdown', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      }).catch(() => {});
+      showToast(nextPublished
+        ? `🟢 Evento publicado en el cronograma: "${item.title}"`
+        : `⏸️ Evento pasado a oculto/borrador: "${item.title}"`);
+    });
+
+    const btnEdit = row.querySelector('.btn-sched-edit');
+    btnEdit.addEventListener('click', () => {
+      loadEventIntoEditor(item);
+      if (mainEventCdFormPanel) {
+        mainEventCdFormPanel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      showToast(`📝 Editando evento: "${item.title}"`);
+    });
+
+    const btnDel = row.querySelector('.btn-sched-delete');
+    btnDel.addEventListener('click', () => {
+      if (!confirm(`¿Eliminar el evento "${item.title}" del cronograma?`)) return;
+      const payload = { deleteEventId: item.id };
+      socket.emit('update-event-countdown', payload);
+      fetch('/api/event-countdown', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      }).catch(() => {});
+      if (inputMainEventId && inputMainEventId.value === item.id) {
+        resetForNewEvent(false);
+      }
+      showToast(`🗑️ Evento eliminado: "${item.title}"`);
+    });
+
+    eventsScheduleList.appendChild(row);
+  });
+
+  refreshIcons();
+}
+
 function syncEventCountdownUI(ev) {
   if (!ev) return;
   currentLiveState.eventCountdown = {
@@ -3067,6 +3348,8 @@ function syncEventCountdownUI(ev) {
   };
 
   const isEnabled = !!ev.enabled;
+  const sorted = getSortedEventsSchedule(currentLiveState.eventCountdown);
+  const publishedEvents = sorted.filter(e => e.published !== false);
 
   if (navBadgeEventCd) {
     if (isEnabled) navBadgeEventCd.classList.remove('hidden');
@@ -3077,7 +3360,11 @@ function syncEventCountdownUI(ev) {
   if (mainEventCdStatusBadge) {
     if (isEnabled) {
       mainEventCdStatusBadge.className = 'px-2 py-0.5 rounded bg-cyber-green/20 text-cyber-green text-[10px] font-mono font-bold border border-cyber-green/50 uppercase shadow-[0_0_10px_rgba(0,255,102,0.3)]';
-      mainEventCdStatusBadge.textContent = 'ACTIVO EN PANTALLAS DE ESPERA';
+      const visCount = Math.min(2, publishedEvents.length);
+      const qCount = Math.max(0, publishedEvents.length - 2);
+      mainEventCdStatusBadge.textContent = qCount > 0
+        ? `ACTIVO (${visCount} EN PANTALLA • ${qCount} EN COLA)`
+        : `ACTIVO EN PANTALLAS DE ESPERA (${visCount} PUBLICADOS)`;
     } else {
       mainEventCdStatusBadge.className = 'px-2 py-0.5 rounded bg-gray-800 text-gray-400 text-[10px] font-mono font-bold border border-gray-700 uppercase';
       mainEventCdStatusBadge.textContent = 'DESACTIVADO';
@@ -3115,33 +3402,27 @@ function syncEventCountdownUI(ev) {
     }
   }
 
-  // Sincronizar campos de formulario (sin pisar si el usuario está escribiendo activamente en ese input)
-  const activeEl = document.activeElement;
-  const titleVal = ev.title || '';
-  const descVal = ev.description || '';
-  const dateVal = ev.targetDate || getTodayDateString();
-  const timeVal = ev.targetTime || '22:00';
-  const imgVal = ev.image || '';
+  // Cargar el primer evento en el editor solo al iniciar o si el evento en edición sigue existiendo
+  const currentId = inputMainEventId ? inputMainEventId.value : '';
+  const editingMatch = currentId ? sorted.find(item => item.id === currentId) : null;
 
-  if (inputMainEventTitle && activeEl !== inputMainEventTitle) inputMainEventTitle.value = titleVal;
-  if (inputCfgEventTitle && activeEl !== inputCfgEventTitle) inputCfgEventTitle.value = titleVal;
+  if (!hasInitializedEventEditor && sorted.length > 0) {
+    hasInitializedEventEditor = true;
+    loadEventIntoEditor(sorted[0]);
+  } else if (editingMatch && !isCreatingNewEventDraft) {
+    const activeEl = document.activeElement;
+    if (inputMainEventTitle && activeEl !== inputMainEventTitle) inputMainEventTitle.value = editingMatch.title || '';
+    if (inputMainEventDesc && activeEl !== inputMainEventDesc) inputMainEventDesc.value = editingMatch.description || '';
+    if (inputMainEventDate && activeEl !== inputMainEventDate) inputMainEventDate.value = editingMatch.targetDate || getTodayDateString();
+    if (inputMainEventTime && activeEl !== inputMainEventTime) inputMainEventTime.value = editingMatch.targetTime || '22:00';
+    if (inputMainEventImage && activeEl !== inputMainEventImage) inputMainEventImage.value = editingMatch.image || '';
+    if (inputMainEventPublished) inputMainEventPublished.checked = editingMatch.published !== false;
+    const previewSrc = editingMatch.image || '/assets/logo-birraverde.png';
+    if (imgMainEventPreview) imgMainEventPreview.src = previewSrc;
+    updateEventEditorModeBadges(editingMatch);
+  }
 
-  if (inputMainEventDesc && activeEl !== inputMainEventDesc) inputMainEventDesc.value = descVal;
-  if (inputCfgEventDesc && activeEl !== inputCfgEventDesc) inputCfgEventDesc.value = descVal;
-
-  if (inputMainEventDate && activeEl !== inputMainEventDate) inputMainEventDate.value = dateVal;
-  if (inputCfgEventDate && activeEl !== inputCfgEventDate) inputCfgEventDate.value = dateVal;
-
-  if (inputMainEventTime && activeEl !== inputMainEventTime) inputMainEventTime.value = timeVal;
-  if (inputCfgEventTime && activeEl !== inputCfgEventTime) inputCfgEventTime.value = timeVal;
-
-  if (inputMainEventImage && activeEl !== inputMainEventImage) inputMainEventImage.value = imgVal;
-  if (inputCfgEventImage && activeEl !== inputCfgEventImage) inputCfgEventImage.value = imgVal;
-
-  const previewSrc = imgVal || '/assets/logo-birraverde.png';
-  if (imgMainEventPreview) imgMainEventPreview.src = previewSrc;
-  if (imgCfgEventPreview) imgCfgEventPreview.src = previewSrc;
-
+  renderEventsScheduleList();
   tickAdminEventCountdown();
 }
 
@@ -3149,9 +3430,13 @@ function tickAdminEventCountdown() {
   const ev = currentLiveState.eventCountdown;
   if (!ev) return;
 
-  let targetTs = (typeof ev.targetTimestamp === 'number' && !isNaN(ev.targetTimestamp))
-    ? ev.targetTimestamp
-    : computeTargetTimestampFromDateTime(ev.targetDate, ev.targetTime);
+  const sorted = getSortedEventsSchedule(ev);
+  const published = sorted.filter(e => e.published !== false);
+  const nextPrimary = published[0] || sorted[0] || ev;
+
+  let targetTs = (typeof nextPrimary.targetTimestamp === 'number' && !isNaN(nextPrimary.targetTimestamp))
+    ? nextPrimary.targetTimestamp
+    : computeTargetTimestampFromDateTime(nextPrimary.targetDate, nextPrimary.targetTime);
 
   const remainingMs = targetTs !== null ? (targetTs - Date.now()) : 0;
   let timerText = '';
@@ -3163,14 +3448,24 @@ function tickAdminEventCountdown() {
     const mins = String(Math.floor((totalSec % 3600) / 60)).padStart(2, '0');
     const secs = String(totalSec % 60).padStart(2, '0');
     const daysPrefix = days > 0 ? `${days}d ` : '00d ';
-    const dateLabel = ev.targetDate ? `${ev.targetDate} • ` : '';
-    timerText = `⏳ FALTAN ${daysPrefix}${hrs}:${mins}:${secs} (${dateLabel}${ev.targetTime || '--:--'} HS)`;
+    const dateLabel = nextPrimary.targetDate ? `${nextPrimary.targetDate} • ` : '';
+    timerText = `⏳ PRÓXIMO (${nextPrimary.title || 'EVENTO'}): FALTAN ${daysPrefix}${hrs}:${mins}:${secs} (${dateLabel}${nextPrimary.targetTime || '--:--'} HS)`;
   } else {
-    timerText = `⚡ ¡TIEMPO COMPLETADO! → MOSTRANDO "ESTAMOS POR EMPEZAR"`;
+    timerText = `⚡ ¡TIEMPO COMPLETADO! (${nextPrimary.title || 'EVENTO'}) → MOSTRANDO "ESTAMOS POR EMPEZAR"`;
   }
 
   if (mainEventCdLiveTimer) mainEventCdLiveTimer.textContent = timerText;
   if (cfgEventCdLiveTimer) cfgEventCdLiveTimer.textContent = timerText;
+
+  // Actualizar contadores en vivo de cada tarjeta del cronograma
+  if (eventsScheduleList) {
+    eventsScheduleList.querySelectorAll('.schedule-item-live-cd').forEach((badge) => {
+      const ts = Number(badge.getAttribute('data-target-ts'));
+      if (!isNaN(ts) && ts > 0) {
+        badge.textContent = formatAdminScheduleCountdown(ts);
+      }
+    });
+  }
 }
 
 setInterval(tickAdminEventCountdown, 1000);
@@ -3255,8 +3550,15 @@ function clearEventImage(persist = true) {
 if (btnMainClearEventImage) btnMainClearEventImage.addEventListener('click', () => clearEventImage(true));
 if (btnCfgClearEventImage) btnCfgClearEventImage.addEventListener('click', () => clearEventImage(true));
 
-// Guardar y emitir datos del Evento
-function saveEventCountdownData(forceEnabled = null, customTargetTs = undefined) {
+// Guardar y emitir datos del Evento (Soporta crear nuevo o actualizar existente en el cronograma)
+function saveEventCountdownData(forceEnabled = null, customTargetTs = undefined, forcePublished = null) {
+  const existingId = (inputMainEventId && inputMainEventId.value.trim()) ? inputMainEventId.value.trim() : '';
+  const eventId = existingId || `event-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+  if (inputMainEventId) {
+    inputMainEventId.value = eventId;
+  }
+  isCreatingNewEventDraft = false;
+
   const title = (inputMainEventTitle ? inputMainEventTitle.value.trim() : '') ||
                 (inputCfgEventTitle ? inputCfgEventTitle.value.trim() : '') ||
                 'PRÓXIMO EVENTO EN VIVO';
@@ -3271,6 +3573,13 @@ function saveEventCountdownData(forceEnabled = null, customTargetTs = undefined)
   const image = (inputMainEventImage ? inputMainEventImage.value.trim() : '') ||
                 (inputCfgEventImage ? inputCfgEventImage.value.trim() : '');
 
+  const published = (typeof forcePublished === 'boolean')
+    ? forcePublished
+    : (inputMainEventPublished ? !!inputMainEventPublished.checked : true);
+  if (inputMainEventPublished) {
+    inputMainEventPublished.checked = published;
+  }
+
   const enabled = (typeof forceEnabled === 'boolean')
     ? forceEnabled
     : !!(currentLiveState.eventCountdown && currentLiveState.eventCountdown.enabled);
@@ -3279,15 +3588,31 @@ function saveEventCountdownData(forceEnabled = null, customTargetTs = undefined)
     ? customTargetTs
     : computeTargetTimestampFromDateTime(targetDate, targetTime);
 
-  const payload = {
-    enabled,
+  const eventObj = {
+    id: eventId,
     title,
     description,
     image,
     targetDate,
     targetTime,
-    targetTimestamp
+    targetTimestamp,
+    published
   };
+
+  const payload = {
+    enabled,
+    eventId,
+    event: eventObj,
+    title,
+    description,
+    image,
+    targetDate,
+    targetTime,
+    targetTimestamp,
+    published
+  };
+
+  updateEventEditorModeBadges(eventObj);
 
   socket.emit('update-event-countdown', payload);
   fetch('/api/event-countdown', {
@@ -3302,8 +3627,11 @@ function saveEventCountdownData(forceEnabled = null, customTargetTs = undefined)
 // Botones Guardar y Guardar+Activar
 if (btnMainSaveEvent) {
   btnMainSaveEvent.addEventListener('click', () => {
+    const wasNew = !(inputMainEventId && inputMainEventId.value.trim());
     const saved = saveEventCountdownData(null);
-    showToast(`💾 Evento "${saved.title}" actualizado (${saved.targetDate} • ${saved.targetTime} HS)`);
+    showToast(wasNew
+      ? `✅ Evento "${saved.title}" agregado al cronograma (${saved.targetDate} • ${saved.targetTime} HS)`
+      : `💾 Evento "${saved.title}" actualizado en el cronograma (${saved.targetDate} • ${saved.targetTime} HS)`);
   });
 }
 if (btnCfgSaveEvent) {
@@ -3315,14 +3643,14 @@ if (btnCfgSaveEvent) {
 
 if (btnMainSaveActivateEvent) {
   btnMainSaveActivateEvent.addEventListener('click', () => {
-    const saved = saveEventCountdownData(true);
-    showToast(`🚀 Contador activado en pantallas de espera: "${saved.title}"`);
+    const saved = saveEventCountdownData(true, undefined, true);
+    showToast(`🚀 Evento publicado y contador activado en espera: "${saved.title}"`);
   });
 }
 if (btnCfgSaveActivateEvent) {
   btnCfgSaveActivateEvent.addEventListener('click', () => {
-    const saved = saveEventCountdownData(true);
-    showToast(`🚀 Contador activado en pantallas de espera: "${saved.title}"`);
+    const saved = saveEventCountdownData(true, undefined, true);
+    showToast(`🚀 Evento publicado y contador activado en espera: "${saved.title}"`);
   });
 }
 
@@ -3331,9 +3659,13 @@ function toggleEventCountdownEnabled() {
   const currentlyEnabled = !!(currentLiveState.eventCountdown && currentLiveState.eventCountdown.enabled);
   const nextEnabled = !currentlyEnabled;
   if (nextEnabled) {
-    // Al activar, aseguramos guardar también los campos actuales del formulario
-    saveEventCountdownData(true);
-    showToast('⏱️ Contador de Evento ACTIVADO en pantallas de espera');
+    socket.emit('toggle-event-countdown', { enabled: true });
+    fetch('/api/event-countdown', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: true })
+    }).catch(() => {});
+    showToast('⏱️ Contador de Eventos ACTIVADO en pantallas de espera');
   } else {
     socket.emit('toggle-event-countdown', { enabled: false });
     fetch('/api/event-countdown', {
@@ -3341,7 +3673,7 @@ function toggleEventCountdownEnabled() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ enabled: false })
     }).catch(() => {});
-    showToast('👁️‍🗨️ Contador de Evento DESACTIVADO (oculto en pantallas de carga)');
+    showToast('👁️‍🗨️ Contador de Eventos DESACTIVADO (oculto en pantallas de carga)');
   }
 }
 
@@ -3362,7 +3694,9 @@ document.querySelectorAll('.btn-quick-event-days').forEach(btn => {
     if (inputMainEventDate) inputMainEventDate.value = formattedDate;
     if (inputCfgEventDate) inputCfgEventDate.value = formattedDate;
 
-    saveEventCountdownData(null);
+    if (inputMainEventId && inputMainEventId.value.trim()) {
+      saveEventCountdownData(null);
+    }
     if (addDays === 0) {
       showToast(`📅 Fecha del evento ajustada a Hoy (${formattedDate})`);
     } else {
@@ -3389,8 +3723,10 @@ document.querySelectorAll('.btn-quick-event-time').forEach(btn => {
     if (inputMainEventTime) inputMainEventTime.value = formattedTime;
     if (inputCfgEventTime) inputCfgEventTime.value = formattedTime;
 
-    const customTs = addMin === 0 ? (Date.now() - 1000) : targetDate.getTime();
-    saveEventCountdownData(null, customTs);
+    if (inputMainEventId && inputMainEventId.value.trim()) {
+      const customTs = addMin === 0 ? (Date.now() - 1000) : targetDate.getTime();
+      saveEventCountdownData(null, customTs);
+    }
 
     if (addMin === 0) {
       showToast('⚡ Tiempo completado (00:00) → Mostrando "ESTAMOS POR EMPEZAR"');
@@ -3400,9 +3736,10 @@ document.querySelectorAll('.btn-quick-event-time').forEach(btn => {
   });
 });
 
-// Botón Limpiar / Nuevo Evento para cambiar de evento fácilmente
-function resetForNewEvent() {
-  const nextHour = new Date(Date.now() + 30 * 60 * 1000);
+// Botón Limpiar / Nuevo Evento para crear un nuevo evento en el cronograma
+function resetForNewEvent(showNotification = true) {
+  isCreatingNewEventDraft = true;
+  const nextHour = new Date(Date.now() + 60 * 60 * 1000);
   const y = nextHour.getFullYear();
   const m = String(nextHour.getMonth() + 1).padStart(2, '0');
   const d = String(nextHour.getDate()).padStart(2, '0');
@@ -3411,6 +3748,7 @@ function resetForNewEvent() {
   const mm = String(nextHour.getMinutes()).padStart(2, '0');
   const defaultTime = `${hh}:${mm}`;
 
+  if (inputMainEventId) inputMainEventId.value = '';
   if (inputMainEventTitle) inputMainEventTitle.value = '';
   if (inputCfgEventTitle) inputCfgEventTitle.value = '';
   if (inputMainEventDesc) inputMainEventDesc.value = '';
@@ -3419,18 +3757,22 @@ function resetForNewEvent() {
   if (inputCfgEventDate) inputCfgEventDate.value = defaultDate;
   if (inputMainEventTime) inputMainEventTime.value = defaultTime;
   if (inputCfgEventTime) inputCfgEventTime.value = defaultTime;
+  if (inputMainEventPublished) inputMainEventPublished.checked = true;
   clearEventImage(false);
 
-  if (inputMainEventTitle && !tabPanelMain.classList.contains('hidden')) {
-    inputMainEventTitle.focus();
-  } else if (inputCfgEventTitle) {
-    inputCfgEventTitle.focus();
+  updateEventEditorModeBadges(null);
+  renderEventsScheduleList();
+
+  if (showNotification !== false) {
+    if (inputMainEventTitle) {
+      inputMainEventTitle.focus();
+    }
+    showToast('✨ Editor listo para crear un nuevo evento en el cronograma');
   }
-  showToast('✨ Campos listos para ingresar el nuevo evento');
 }
 
-if (btnMainResetEvent) btnMainResetEvent.addEventListener('click', resetForNewEvent);
-if (btnCfgResetEvent) btnCfgResetEvent.addEventListener('click', resetForNewEvent);
+if (btnMainResetEvent) btnMainResetEvent.addEventListener('click', () => resetForNewEvent(true));
+if (btnCfgResetEvent) btnCfgResetEvent.addEventListener('click', () => resetForNewEvent(true));
 
 // Expandir / Contraer panel de formulario en Control Principal
 if (btnToggleMainEventForm && mainEventCdFormPanel) {

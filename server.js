@@ -315,6 +315,7 @@ let liveState = {
     targetDate: '',
     targetTime: '22:00',
     targetTimestamp: null,
+    events: [],
     updatedAt: null
   },
   modAlert: {
@@ -369,7 +370,99 @@ let liveState = {
   }
 };
 
-// Registro en memoria de sesiones conectadas del Admin (Nivel 1) para detectar si está En Línea o Ausente
+function computeEventTimestampServer(dateStr, timeStr, fallbackTs = null) {
+  if (typeof fallbackTs === 'number' && !isNaN(fallbackTs)) {
+    return fallbackTs;
+  }
+  if (!timeStr || typeof timeStr !== 'string' || !timeStr.includes(':')) return null;
+  const [hStr, mStr] = timeStr.split(':');
+  const h = parseInt(hStr, 10);
+  const m = parseInt(mStr, 10);
+  if (isNaN(h) || isNaN(m)) return null;
+
+  if (dateStr && typeof dateStr === 'string' && dateStr.includes('-')) {
+    const [yStr, moStr, dStr] = dateStr.split('-');
+    const y = parseInt(yStr, 10);
+    const mo = parseInt(moStr, 10);
+    const d = parseInt(dStr, 10);
+    if (!isNaN(y) && !isNaN(mo) && !isNaN(d)) {
+      return new Date(y, mo - 1, d, h, m, 0, 0).getTime();
+    }
+  }
+  const now = new Date();
+  const target = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m, 0, 0);
+  return target.getTime();
+}
+
+function normalizeAndSortEventsList(rawEvents, fallbackRoot = null) {
+  let list = Array.isArray(rawEvents) ? rawEvents.filter(e => e && typeof e === 'object') : [];
+
+  if (list.length === 0 && fallbackRoot && typeof fallbackRoot === 'object' && fallbackRoot.title) {
+    const today = new Date();
+    const defaultDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    const tDate = fallbackRoot.targetDate || defaultDate;
+    const tTime = fallbackRoot.targetTime || '22:00';
+    list = [{
+      id: 'event-initial-1',
+      title: String(fallbackRoot.title || 'LA VELADA DEL CAOS').trim(),
+      description: String(fallbackRoot.description || 'Transmisión especial en vivo • Prepárate para el gran evento').trim(),
+      image: String(fallbackRoot.image || '').trim(),
+      targetDate: tDate,
+      targetTime: tTime,
+      targetTimestamp: computeEventTimestampServer(tDate, tTime, fallbackRoot.targetTimestamp),
+      published: true,
+      createdAt: Date.now(),
+      updatedAt: Date.now()
+    }];
+  }
+
+  const normalized = list.map((ev, idx) => {
+    const tDate = typeof ev.targetDate === 'string' ? ev.targetDate.trim() : '';
+    const tTime = typeof ev.targetTime === 'string' ? ev.targetTime.trim() : '22:00';
+    const ts = computeEventTimestampServer(tDate, tTime, ev.targetTimestamp);
+    return {
+      id: (typeof ev.id === 'string' && ev.id.trim()) ? ev.id.trim() : `event-${Date.now()}-${idx}`,
+      title: (typeof ev.title === 'string' && ev.title.trim()) ? ev.title.trim() : 'EVENTO ESPECIAL',
+      description: typeof ev.description === 'string' ? ev.description.trim() : '',
+      image: typeof ev.image === 'string' ? ev.image.trim() : '',
+      targetDate: tDate,
+      targetTime: tTime,
+      targetTimestamp: ts,
+      published: ev.published !== false,
+      createdAt: typeof ev.createdAt === 'number' ? ev.createdAt : Date.now(),
+      updatedAt: typeof ev.updatedAt === 'number' ? ev.updatedAt : Date.now()
+    };
+  });
+
+  // Ordenar por orden cronológico del cronograma (fecha + hora ascendente)
+  normalized.sort((a, b) => {
+    const tsA = typeof a.targetTimestamp === 'number' ? a.targetTimestamp : Number.MAX_SAFE_INTEGER;
+    const tsB = typeof b.targetTimestamp === 'number' ? b.targetTimestamp : Number.MAX_SAFE_INTEGER;
+    if (tsA !== tsB) return tsA - tsB;
+    return (a.createdAt || 0) - (b.createdAt || 0);
+  });
+
+  return normalized;
+}
+
+function syncEventCountdownRootFromEvents() {
+  liveState.eventCountdown.events = normalizeAndSortEventsList(
+    liveState.eventCountdown.events,
+    liveState.eventCountdown
+  );
+  const publishedList = liveState.eventCountdown.events.filter(e => e.published !== false);
+  const primary = publishedList[0] || liveState.eventCountdown.events[0] || null;
+  if (primary) {
+    liveState.eventCountdown.title = primary.title || '';
+    liveState.eventCountdown.description = primary.description || '';
+    liveState.eventCountdown.image = primary.image || '';
+    liveState.eventCountdown.targetDate = primary.targetDate || '';
+    liveState.eventCountdown.targetTime = primary.targetTime || '22:00';
+    liveState.eventCountdown.targetTimestamp = primary.targetTimestamp || null;
+  }
+}
+
+syncEventCountdownRootFromEvents();
 const adminSocketsPresence = new Map();
 
 function recomputeAdminPresence() {
@@ -495,9 +588,13 @@ function loadSettings() {
         if (typeof data.eventCountdown.targetTimestamp === 'number' || data.eventCountdown.targetTimestamp === null) {
           liveState.eventCountdown.targetTimestamp = data.eventCountdown.targetTimestamp;
         }
+        if (Array.isArray(data.eventCountdown.events)) {
+          liveState.eventCountdown.events = data.eventCountdown.events;
+        }
         if (typeof data.eventCountdown.updatedAt === 'number' || data.eventCountdown.updatedAt === null) {
           liveState.eventCountdown.updatedAt = data.eventCountdown.updatedAt;
         }
+        syncEventCountdownRootFromEvents();
       }
       if (data.quiz && typeof data.quiz === 'object') {
         if (typeof data.quiz.isVisible === 'boolean') liveState.quiz.isVisible = data.quiz.isVisible;
@@ -598,6 +695,7 @@ function getSettingsPayload() {
       targetDate: liveState.eventCountdown.targetDate || '',
       targetTime: liveState.eventCountdown.targetTime || '',
       targetTimestamp: liveState.eventCountdown.targetTimestamp || null,
+      events: Array.isArray(liveState.eventCountdown.events) ? liveState.eventCountdown.events : [],
       updatedAt: liveState.eventCountdown.updatedAt || null
     },
     quiz: {
@@ -1908,7 +2006,10 @@ async function syncDataFromDatabase() {
       multicamSettings.audioMutedOverall = false;
       if (s.topHud) liveState.topHud = { ...liveState.topHud, ...s.topHud };
       if (s.chatOverlay) liveState.chatOverlay = { ...liveState.chatOverlay, ...s.chatOverlay };
-      if (s.eventCountdown) liveState.eventCountdown = { ...liveState.eventCountdown, ...s.eventCountdown };
+      if (s.eventCountdown) {
+        liveState.eventCountdown = { ...liveState.eventCountdown, ...s.eventCountdown };
+        syncEventCountdownRootFromEvents();
+      }
       if (s.quiz && typeof s.quiz === 'object') {
         liveState.quiz = {
           ...liveState.quiz,
@@ -2339,18 +2440,80 @@ app.post('/api/settings', requireAuth, (req, res) => {
   res.json({ success: true, settings: { scale: liveState.scale, defaultAutoHide: liveState.defaultAutoHide } });
 });
 
-app.post('/api/event-countdown', requireAuth, (req, res) => {
-  const data = req.body || {};
-  if (typeof data.enabled === 'boolean') liveState.eventCountdown.enabled = data.enabled;
-  if (typeof data.title === 'string') liveState.eventCountdown.title = data.title.trim();
-  if (typeof data.description === 'string') liveState.eventCountdown.description = data.description.trim();
-  if (typeof data.image === 'string') liveState.eventCountdown.image = data.image.trim();
-  if (typeof data.targetDate === 'string') liveState.eventCountdown.targetDate = data.targetDate.trim();
-  if (typeof data.targetTime === 'string') liveState.eventCountdown.targetTime = data.targetTime.trim();
-  if (typeof data.targetTimestamp === 'number' || data.targetTimestamp === null) {
-    liveState.eventCountdown.targetTimestamp = data.targetTimestamp;
+function applyEventCountdownUpdateData(data) {
+  if (!data || typeof data !== 'object') return;
+  if (typeof data.enabled === 'boolean') {
+    liveState.eventCountdown.enabled = data.enabled;
   }
+
+  // 1. Si viene la lista completa de eventos
+  if (Array.isArray(data.events)) {
+    liveState.eventCountdown.events = data.events;
+  }
+
+  // 2. Si se guarda/crea/edita un evento individual (data.event o campos directos con data.eventId)
+  const incomingEvent = (data.event && typeof data.event === 'object') ? data.event : (data.title ? data : null);
+  if (incomingEvent && !Array.isArray(data.events)) {
+    const list = Array.isArray(liveState.eventCountdown.events) ? [...liveState.eventCountdown.events] : [];
+    const evId = (typeof incomingEvent.id === 'string' && incomingEvent.id.trim())
+      ? incomingEvent.id.trim()
+      : (typeof data.eventId === 'string' && data.eventId.trim() ? data.eventId.trim() : '');
+    const tDate = typeof incomingEvent.targetDate === 'string' ? incomingEvent.targetDate.trim() : liveState.eventCountdown.targetDate;
+    const tTime = typeof incomingEvent.targetTime === 'string' ? incomingEvent.targetTime.trim() : liveState.eventCountdown.targetTime;
+    const tTs = computeEventTimestampServer(tDate, tTime, incomingEvent.targetTimestamp);
+
+    const existingIdx = evId ? list.findIndex(e => e.id === evId) : -1;
+    if (existingIdx !== -1) {
+      list[existingIdx] = {
+        ...list[existingIdx],
+        title: typeof incomingEvent.title === 'string' ? incomingEvent.title.trim() : list[existingIdx].title,
+        description: typeof incomingEvent.description === 'string' ? incomingEvent.description.trim() : list[existingIdx].description,
+        image: typeof incomingEvent.image === 'string' ? incomingEvent.image.trim() : list[existingIdx].image,
+        targetDate: tDate,
+        targetTime: tTime,
+        targetTimestamp: tTs,
+        published: typeof incomingEvent.published === 'boolean' ? incomingEvent.published : list[existingIdx].published,
+        updatedAt: Date.now()
+      };
+    } else {
+      list.push({
+        id: evId || `event-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+        title: typeof incomingEvent.title === 'string' ? incomingEvent.title.trim() : 'NUEVO EVENTO',
+        description: typeof incomingEvent.description === 'string' ? incomingEvent.description.trim() : '',
+        image: typeof incomingEvent.image === 'string' ? incomingEvent.image.trim() : '',
+        targetDate: tDate,
+        targetTime: tTime,
+        targetTimestamp: tTs,
+        published: typeof incomingEvent.published === 'boolean' ? incomingEvent.published : true,
+        createdAt: Date.now(),
+        updatedAt: Date.now()
+      });
+    }
+    liveState.eventCountdown.events = list;
+  }
+
+  // 3. Acción de eliminar un evento por ID
+  if (typeof data.deleteEventId === 'string' && data.deleteEventId.trim()) {
+    const delId = data.deleteEventId.trim();
+    liveState.eventCountdown.events = (liveState.eventCountdown.events || []).filter(e => e.id !== delId);
+  }
+
+  // 4. Acción de publicar / despublicar un evento por ID
+  if (typeof data.togglePublishEventId === 'string' && data.togglePublishEventId.trim()) {
+    const pubId = data.togglePublishEventId.trim();
+    liveState.eventCountdown.events = (liveState.eventCountdown.events || []).map(e => {
+      if (e.id !== pubId) return e;
+      const nextPub = typeof data.published === 'boolean' ? data.published : !e.published;
+      return { ...e, published: nextPub, updatedAt: Date.now() };
+    });
+  }
+
+  syncEventCountdownRootFromEvents();
   liveState.eventCountdown.updatedAt = Date.now();
+}
+
+app.post('/api/event-countdown', requireAuth, (req, res) => {
+  applyEventCountdownUpdateData(req.body || {});
   saveSettings();
   io.emit('state-update', liveState);
   res.json({ success: true, eventCountdown: liveState.eventCountdown });
@@ -4484,28 +4647,7 @@ io.on('connection', async (socket) => {
   socket.on('update-event-countdown', (data, callback) => {
     if (!isAuthorized()) return;
     if (!data || typeof data !== 'object') return;
-    if (typeof data.enabled === 'boolean') {
-      liveState.eventCountdown.enabled = data.enabled;
-    }
-    if (typeof data.title === 'string') {
-      liveState.eventCountdown.title = data.title.trim();
-    }
-    if (typeof data.description === 'string') {
-      liveState.eventCountdown.description = data.description.trim();
-    }
-    if (typeof data.image === 'string') {
-      liveState.eventCountdown.image = data.image.trim();
-    }
-    if (typeof data.targetDate === 'string') {
-      liveState.eventCountdown.targetDate = data.targetDate.trim();
-    }
-    if (typeof data.targetTime === 'string') {
-      liveState.eventCountdown.targetTime = data.targetTime.trim();
-    }
-    if (typeof data.targetTimestamp === 'number' || data.targetTimestamp === null) {
-      liveState.eventCountdown.targetTimestamp = data.targetTimestamp;
-    }
-    liveState.eventCountdown.updatedAt = Date.now();
+    applyEventCountdownUpdateData(data);
     saveSettings();
     io.emit('state-update', liveState);
     if (typeof callback === 'function') {

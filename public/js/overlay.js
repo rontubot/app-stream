@@ -34,23 +34,10 @@ const sceneLogoWrapper = document.getElementById('scene-logo-wrapper');
 const sceneLaser = document.getElementById('scene-laser');
 const sceneRadarGlow = document.getElementById('scene-radar-glow');
 
-// Elementos del Contador de Evento en Pantallas de Espera
-const sceneEventCard = document.getElementById('scene-event-card');
-const sceneEventMedia = document.getElementById('scene-event-media');
-const sceneEventImg = document.getElementById('scene-event-img');
-const sceneEventImgBlur = document.getElementById('scene-event-img-blur');
-const sceneEventDatePill = document.getElementById('scene-event-date-pill');
-const sceneEventDateVal = document.getElementById('scene-event-date-val');
-const sceneEventTimePill = document.getElementById('scene-event-time-pill');
-const sceneEventTimeVal = document.getElementById('scene-event-time-val');
-const sceneEventTitle = document.getElementById('scene-event-title');
-const sceneEventDesc = document.getElementById('scene-event-desc');
-const sceneCdDaysUnit = document.getElementById('scene-cd-days-unit');
-const sceneCdDaysSep = document.getElementById('scene-cd-days-sep');
-const sceneCdDays = document.getElementById('scene-cd-days');
-const sceneCdHours = document.getElementById('scene-cd-hours');
-const sceneCdMinutes = document.getElementById('scene-cd-minutes');
-const sceneCdSeconds = document.getElementById('scene-cd-seconds');
+// Elementos del Cronograma de Eventos en Pantallas de Espera (Máximo 2 en pantalla + barra de cola)
+const sceneEventsScheduleWrap = document.getElementById('scene-events-schedule-wrap');
+const sceneEventsVisibleGrid = document.getElementById('scene-events-visible-grid');
+const sceneEventsQueueBar = document.getElementById('scene-events-queue-bar');
 
 let currentEventCountdownState = {
   enabled: false,
@@ -59,7 +46,8 @@ let currentEventCountdownState = {
   image: '',
   targetDate: '',
   targetTime: '22:00',
-  targetTimestamp: null
+  targetTimestamp: null,
+  events: []
 };
 
 let sceneHideTimeout = null;
@@ -390,86 +378,231 @@ function formatEventDateLabel(dateStr, targetTs) {
   return `${dayNum} ${monthName} ${dObj.getFullYear()}`;
 }
 
+function escapeOverlayHtml(str) {
+  return String(str || '').replace(/[&<>"']/g, (m) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  }[m]));
+}
+
+function getPublishedSortedOverlayEvents(evState) {
+  if (!evState) return [];
+  let raw = Array.isArray(evState.events) ? evState.events.filter(e => e && typeof e === 'object') : [];
+  if (raw.length === 0 && evState.title) {
+    raw = [{
+      id: 'event-fallback-1',
+      title: evState.title,
+      description: evState.description || '',
+      image: evState.image || '',
+      targetDate: evState.targetDate || '',
+      targetTime: evState.targetTime || '22:00',
+      targetTimestamp: evState.targetTimestamp || null,
+      published: true
+    }];
+  }
+
+  const published = raw
+    .filter(item => item.published !== false)
+    .map((item, idx) => {
+      const ts = resolveEventTargetTimestamp(item);
+      return {
+        ...item,
+        id: item.id || `ev-pub-${idx}`,
+        targetTimestamp: ts
+      };
+    });
+
+  published.sort((a, b) => {
+    const tsA = typeof a.targetTimestamp === 'number' ? a.targetTimestamp : Number.MAX_SAFE_INTEGER;
+    const tsB = typeof b.targetTimestamp === 'number' ? b.targetTimestamp : Number.MAX_SAFE_INTEGER;
+    if (tsA !== tsB) return tsA - tsB;
+    return (a.createdAt || 0) - (b.createdAt || 0);
+  });
+
+  return published;
+}
+
 function tickEventCountdownOverlay() {
-  if (!sceneEl || !sceneEventCard) return;
+  if (!sceneEl || !sceneEventsVisibleGrid) return;
   if (!currentEventCountdownState || !currentEventCountdownState.enabled) return;
 
-  const targetTs = resolveEventTargetTimestamp(currentEventCountdownState);
   const now = Date.now();
-  const remainingMs = targetTs !== null ? (targetTs - now) : 0;
+  const cards = sceneEventsVisibleGrid.querySelectorAll('.scene-event-card');
+  cards.forEach((card) => {
+    const rawTs = card.getAttribute('data-target-ts');
+    const targetTs = rawTs ? Number(rawTs) : null;
+    const remainingMs = (targetTs !== null && !isNaN(targetTs)) ? (targetTs - now) : 0;
 
-  if (remainingMs > 0) {
-    sceneEventCard.classList.remove('is-countdown-completed');
-    const totalSeconds = Math.ceil(remainingMs / 1000);
-    const days = Math.floor(totalSeconds / 86400);
-    const hours = Math.floor((totalSeconds % 86400) / 3600);
-    const minutes = Math.floor((totalSeconds % 3600) / 60);
-    const seconds = totalSeconds % 60;
+    const daysEl = card.querySelector('.js-cd-days');
+    const hoursEl = card.querySelector('.js-cd-hours');
+    const minsEl = card.querySelector('.js-cd-minutes');
+    const secsEl = card.querySelector('.js-cd-seconds');
 
-    if (sceneCdDays) sceneCdDays.textContent = String(days).padStart(2, '0');
-    if (sceneCdHours) sceneCdHours.textContent = String(hours).padStart(2, '0');
-    if (sceneCdMinutes) sceneCdMinutes.textContent = String(minutes).padStart(2, '0');
-    if (sceneCdSeconds) sceneCdSeconds.textContent = String(seconds).padStart(2, '0');
-  } else {
-    // Tiempo completado: desaparece el contador y coloca que estamos por empezar
-    sceneEventCard.classList.add('is-countdown-completed');
-    if (sceneCdDays) sceneCdDays.textContent = '00';
-    if (sceneCdHours) sceneCdHours.textContent = '00';
-    if (sceneCdMinutes) sceneCdMinutes.textContent = '00';
-    if (sceneCdSeconds) sceneCdSeconds.textContent = '00';
-  }
+    if (remainingMs > 0) {
+      card.classList.remove('is-countdown-completed');
+      const totalSeconds = Math.ceil(remainingMs / 1000);
+      const days = Math.floor(totalSeconds / 86400);
+      const hours = Math.floor((totalSeconds % 86400) / 3600);
+      const minutes = Math.floor((totalSeconds % 3600) / 60);
+      const seconds = totalSeconds % 60;
+
+      if (daysEl) daysEl.textContent = String(days).padStart(2, '0');
+      if (hoursEl) hoursEl.textContent = String(hours).padStart(2, '0');
+      if (minsEl) minsEl.textContent = String(minutes).padStart(2, '0');
+      if (secsEl) secsEl.textContent = String(seconds).padStart(2, '0');
+    } else {
+      card.classList.add('is-countdown-completed');
+      if (daysEl) daysEl.textContent = '00';
+      if (hoursEl) hoursEl.textContent = '00';
+      if (minsEl) minsEl.textContent = '00';
+      if (secsEl) secsEl.textContent = '00';
+    }
+  });
 }
 
 function renderEventCountdownOnScene() {
-  if (!sceneEl || !sceneEventCard) return;
+  if (!sceneEl || !sceneEventsScheduleWrap || !sceneEventsVisibleGrid) return;
 
   const ev = currentEventCountdownState;
   const isWaitingScreen = !currentSceneType || ['starting', 'brb', 'ended'].includes(currentSceneType);
+  const publishedEvents = getPublishedSortedOverlayEvents(ev);
 
-  if (ev && ev.enabled && isWaitingScreen) {
+  if (ev && ev.enabled && isWaitingScreen && publishedEvents.length > 0) {
     sceneEl.classList.add('has-event-countdown');
 
-    if (sceneEventTitle) {
-      sceneEventTitle.textContent = ev.title || 'PRÓXIMO EVENTO EN VIVO';
-    }
-    if (sceneEventDesc) {
-      sceneEventDesc.textContent = ev.description || 'La transmisión comenzará en breve';
-      sceneEventDesc.style.display = ev.description ? '' : 'none';
-    }
+    // Solo mostrar máximo 2 eventos publicados en pantalla por orden del cronograma
+    const visibleEvents = publishedEvents.slice(0, 2);
+    // El resto (a partir del 3°) pasa a la cola
+    const queuedEvents = publishedEvents.slice(2);
 
-    const targetTs = resolveEventTargetTimestamp(ev);
-    if (sceneEventDatePill && sceneEventDateVal) {
-      sceneEventDateVal.textContent = formatEventDateLabel(ev.targetDate, targetTs);
-      sceneEventDatePill.style.display = 'inline-flex';
-    }
+    sceneEventsVisibleGrid.classList.toggle('is-dual-events', visibleEvents.length === 2);
 
-    if (sceneEventTimePill && sceneEventTimeVal) {
-      if (ev.targetTime) {
-        sceneEventTimeVal.textContent = ev.targetTime;
-        sceneEventTimePill.style.display = 'inline-flex';
+    sceneEventsVisibleGrid.innerHTML = visibleEvents.map((item, idx) => {
+      const orderNum = idx + 1;
+      const targetTs = resolveEventTargetTimestamp(item);
+      const dateLabel = formatEventDateLabel(item.targetDate, targetTs);
+      const timeLabel = (item.targetTime || '').trim();
+      const imgUrl = (item.image || '').trim();
+      const hasImg = !!imgUrl;
+      const tagLabel = visibleEvents.length > 1
+        ? `EVENTO #${orderNum} • CRONOGRAMA`
+        : 'PRÓXIMO EVENTO';
+
+      return `
+        <div class="scene-event-card ${hasImg ? '' : 'no-custom-image'}" data-event-id="${escapeOverlayHtml(item.id)}" data-target-ts="${targetTs || ''}">
+          <div class="scene-event-shimmer"></div>
+          <div class="scene-event-inner">
+            <div class="scene-event-left">
+              ${hasImg ? `
+                <div class="scene-event-media">
+                  <div class="scene-event-img-frame">
+                    <img src="${escapeOverlayHtml(imgUrl)}" alt="" class="scene-event-img-blur">
+                    <img src="${escapeOverlayHtml(imgUrl)}" alt="Evento" class="scene-event-img">
+                  </div>
+                </div>
+              ` : ''}
+
+              <div class="scene-event-details">
+                <div class="scene-event-meta-row">
+                  <span class="scene-event-tag">
+                    <span class="scene-event-tag-dot"></span>
+                    <span>${escapeOverlayHtml(tagLabel)}</span>
+                  </span>
+                  <span class="scene-event-time-pill">
+                    📅 <strong>${escapeOverlayHtml(dateLabel)}</strong>
+                  </span>
+                  ${timeLabel ? `
+                    <span class="scene-event-time-pill">
+                      🕒 <strong>${escapeOverlayHtml(timeLabel)}</strong> HS
+                    </span>
+                  ` : ''}
+                </div>
+
+                <h2 class="scene-event-title">${escapeOverlayHtml(item.title || 'PRÓXIMO EVENTO EN VIVO')}</h2>
+                ${item.description ? `<p class="scene-event-desc">${escapeOverlayHtml(item.description)}</p>` : ''}
+              </div>
+            </div>
+
+            <div class="scene-event-right">
+              <div class="scene-countdown-box">
+                <div class="scene-countdown-label">⏳ TIEMPO RESTANTE</div>
+                <div class="scene-countdown-grid">
+                  <div class="scene-cd-unit">
+                    <div class="scene-cd-digits js-cd-days">00</div>
+                    <div class="scene-cd-unit-label">DÍAS</div>
+                  </div>
+                  <div class="scene-cd-sep">:</div>
+                  <div class="scene-cd-unit">
+                    <div class="scene-cd-digits js-cd-hours">00</div>
+                    <div class="scene-cd-unit-label">HRS</div>
+                  </div>
+                  <div class="scene-cd-sep">:</div>
+                  <div class="scene-cd-unit">
+                    <div class="scene-cd-digits js-cd-minutes">00</div>
+                    <div class="scene-cd-unit-label">MIN</div>
+                  </div>
+                  <div class="scene-cd-sep">:</div>
+                  <div class="scene-cd-unit">
+                    <div class="scene-cd-digits js-cd-seconds">00</div>
+                    <div class="scene-cd-unit-label">SEG</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="scene-countdown-completed">
+                <div class="scene-completed-badge">
+                  <span class="scene-completed-dot"></span>
+                  <span>¡TIEMPO COMPLETADO!</span>
+                </div>
+                <div class="scene-completed-title">ESTAMOS POR EMPEZAR</div>
+                <div class="scene-completed-sub">Comenzamos en breve</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    if (sceneEventsQueueBar) {
+      if (queuedEvents.length > 0) {
+        sceneEventsQueueBar.classList.add('has-queued-events');
+        const pillsHtml = queuedEvents.map((qEv, qIdx) => {
+          const scheduleOrder = qIdx + 3;
+          const qTs = resolveEventTargetTimestamp(qEv);
+          const qDate = formatEventDateLabel(qEv.targetDate, qTs);
+          const qTime = qEv.targetTime ? ` • ${qEv.targetTime} HS` : '';
+          return `
+            <span class="scene-queue-pill">
+              <span class="scene-queue-pill-order">#${scheduleOrder}</span>
+              <span class="scene-queue-pill-title">${escapeOverlayHtml(qEv.title || 'EVENTO')}</span>
+              <span class="scene-queue-pill-time">(${escapeOverlayHtml(qDate + qTime)})</span>
+            </span>
+          `;
+        }).join('');
+
+        sceneEventsQueueBar.innerHTML = `
+          <span class="scene-queue-label">
+            <span>⏳ EN COLA (${queuedEvents.length})</span>
+          </span>
+          ${pillsHtml}
+        `;
       } else {
-        sceneEventTimePill.style.display = 'none';
+        sceneEventsQueueBar.classList.remove('has-queued-events');
+        sceneEventsQueueBar.innerHTML = '';
       }
-    }
-
-    const imgUrl = (ev.image || '').trim();
-    if (imgUrl) {
-      sceneEventCard.classList.remove('no-custom-image');
-      if (sceneEventMedia) sceneEventMedia.style.display = 'block';
-      if (sceneEventImg && sceneEventImg.getAttribute('src') !== imgUrl) {
-        sceneEventImg.src = imgUrl;
-      }
-      if (sceneEventImgBlur && sceneEventImgBlur.getAttribute('src') !== imgUrl) {
-        sceneEventImgBlur.src = imgUrl;
-      }
-    } else {
-      sceneEventCard.classList.add('no-custom-image');
-      if (sceneEventMedia) sceneEventMedia.style.display = 'none';
     }
 
     tickEventCountdownOverlay();
   } else {
     sceneEl.classList.remove('has-event-countdown');
+    sceneEventsVisibleGrid.innerHTML = '';
+    if (sceneEventsQueueBar) {
+      sceneEventsQueueBar.classList.remove('has-queued-events');
+      sceneEventsQueueBar.innerHTML = '';
+    }
   }
 }
 

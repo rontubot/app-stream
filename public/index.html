@@ -1505,7 +1505,7 @@
               </span>
             </h1>
             <p class="text-xs text-gray-400">
-              Configura el evento especial con su fecha, hora, título, descripción e imagen para mostrar la cuenta regresiva en las pantallas de <strong class="text-white">Iniciando, En Espera y Finalizando</strong>.
+              Crea varios eventos y ordénalos automáticamente por cronograma. En las pantallas de carga (<strong class="text-white">Iniciando, En Espera y Finalizando</strong>) se muestran hasta <strong class="text-cyber-green">2 eventos publicados</strong> a la vez y los demás quedan <strong class="text-amber-300">en cola</strong>.
             </p>
           </div>
         </div>
@@ -1538,16 +1538,22 @@
 
         <!-- Formulario Completo del Evento -->
         <div id="main-event-cd-form-panel" class="bg-cyber-card/80 p-4 sm:p-5 rounded-xl border border-cyber-border space-y-4">
-          <div class="flex items-center justify-between pb-2.5 border-b border-cyber-border/60">
-            <h3 class="text-xs sm:text-sm font-bold font-chakra uppercase tracking-wider text-white flex items-center gap-2">
+          <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 pb-2.5 border-b border-cyber-border/60">
+            <div class="flex items-center gap-2 flex-wrap">
               <i data-lucide="calendar-clock" class="w-4 h-4 text-cyber-green"></i>
-              <span>CONFIGURAR EVENTO Y CUENTA REGRESIVA</span>
-            </h3>
-            <button type="button" id="btn-main-reset-event" class="px-3 py-1.5 rounded-lg bg-cyber-dark border border-cyber-border hover:border-yellow-400 text-gray-300 hover:text-yellow-400 font-chakra font-bold text-xs uppercase transition-all flex items-center gap-1.5 cursor-pointer">
-              <i data-lucide="rotate-ccw" class="w-3.5 h-3.5 text-yellow-400"></i>
-              <span>Nuevo / Limpiar Evento</span>
+              <h3 id="event-editor-heading" class="text-xs sm:text-sm font-bold font-chakra uppercase tracking-wider text-white">
+                CREAR NUEVO EVENTO PARA EL CRONOGRAMA
+              </h3>
+              <span id="event-editor-mode-badge" class="px-2 py-0.5 rounded bg-cyber-green/20 text-cyber-green border border-cyber-green/40 text-[10px] font-mono font-bold uppercase">
+                MODO: NUEVO EVENTO
+              </span>
+            </div>
+            <button type="button" id="btn-main-reset-event" class="px-3 py-1.5 rounded-lg bg-cyber-dark border border-cyber-green/50 hover:border-cyber-green text-cyber-green hover:bg-cyber-green hover:text-black font-chakra font-bold text-xs uppercase transition-all flex items-center gap-1.5 cursor-pointer">
+              <i data-lucide="plus-circle" class="w-3.5 h-3.5"></i>
+              <span>+ Nuevo Evento</span>
             </button>
           </div>
+          <input type="hidden" id="input-main-event-id" value="">
 
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
             <!-- Columna Izquierda: Título, Fecha, Hora y Descripción (8 cols) -->
@@ -1639,15 +1645,52 @@
           </div>
 
           <!-- Botones de Acción Inferiores -->
-          <div class="pt-3 border-t border-cyber-border/70 flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
-            <button type="button" id="btn-main-save-event" class="px-4 py-2.5 rounded-lg bg-cyber-dark border border-cyber-green text-cyber-green hover:bg-cyber-green/15 font-chakra font-bold text-xs uppercase transition-all flex items-center justify-center gap-1.5 cursor-pointer">
-              <i data-lucide="save" class="w-4 h-4"></i>
-              <span>Guardar Cambios</span>
-            </button>
-            <button type="button" id="btn-main-save-activate-event" class="px-5 py-2.5 rounded-lg bg-cyber-green text-black font-chakra font-extrabold text-xs uppercase hover:bg-emerald-400 transition-all flex items-center justify-center gap-1.5 shadow-[0_0_15px_rgba(0,255,102,0.3)] cursor-pointer">
-              <i data-lucide="check-circle-2" class="w-4 h-4"></i>
-              <span>GUARDAR Y ACTIVAR EN PANTALLAS DE ESPERA</span>
-            </button>
+          <div class="pt-3 border-t border-cyber-border/70 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+            <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+              <input type="checkbox" id="input-main-event-published" checked class="w-4 h-4 accent-[#00ff66] rounded cursor-pointer">
+              <span class="text-xs font-chakra font-bold text-gray-200 uppercase">Publicar evento en pantallas de carga (si hay más de 2 publicados, entra en cola)</span>
+            </label>
+            <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
+              <button type="button" id="btn-main-save-event" class="px-4 py-2.5 rounded-lg bg-cyber-dark border border-cyber-green text-cyber-green hover:bg-cyber-green/15 font-chakra font-bold text-xs uppercase transition-all flex items-center justify-center gap-1.5 cursor-pointer">
+                <i data-lucide="save" class="w-4 h-4"></i>
+                <span id="text-btn-main-save-event">Guardar en Cronograma</span>
+              </button>
+              <button type="button" id="btn-main-save-activate-event" class="px-5 py-2.5 rounded-lg bg-cyber-green text-black font-chakra font-extrabold text-xs uppercase hover:bg-emerald-400 transition-all flex items-center justify-center gap-1.5 shadow-[0_0_15px_rgba(0,255,102,0.3)] cursor-pointer">
+                <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+                <span id="text-btn-main-save-activate-event">GUARDAR, PUBLICAR Y ACTIVAR EN PANTALLAS DE ESPERA</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- CRONOGRAMA DE EVENTOS (ORDENADOS POR FECHA Y HORA • MÁXIMO 2 EN PANTALLA Y RESTO EN COLA) -->
+        <div class="bg-cyber-card/85 p-4 sm:p-5 rounded-xl border border-cyber-green/40 space-y-4">
+          <div class="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3 pb-3 border-b border-cyber-border/70">
+            <div>
+              <h3 class="text-xs sm:text-sm font-bold font-chakra uppercase tracking-wider text-white flex items-center gap-2 flex-wrap">
+                <i data-lucide="list-ordered" class="w-4 h-4 text-cyber-green"></i>
+                <span>CRONOGRAMA DE EVENTOS (ORDENADOS POR FECHA Y HORA)</span>
+              </h3>
+              <p class="text-[11px] text-gray-400 mt-0.5">
+                Los primeros <strong class="text-cyber-green">2 eventos publicados</strong> según el orden del cronograma se muestran en la pantalla de carga; a partir del 3° publicado quedan <strong class="text-amber-300">EN COLA</strong>.
+              </p>
+            </div>
+
+            <div class="flex items-center gap-2 flex-wrap">
+              <span id="events-schedule-total-badge" class="px-2.5 py-1 rounded-lg bg-cyber-dark border border-cyber-border text-[11px] font-mono font-bold text-gray-300">
+                0 Eventos
+              </span>
+              <span id="events-schedule-onscreen-badge" class="px-2.5 py-1 rounded-lg bg-cyber-green/15 border border-cyber-green/50 text-[11px] font-mono font-bold text-cyber-green">
+                🟢 0/2 en Pantalla
+              </span>
+              <span id="events-schedule-queued-badge" class="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-400/50 text-[11px] font-mono font-bold text-amber-300">
+                ⏳ 0 en Cola
+              </span>
+            </div>
+          </div>
+
+          <div id="events-schedule-list" class="space-y-2.5">
+            <!-- Renderizado dinámico por orden del cronograma desde admin.js -->
           </div>
         </div>
       </section>

@@ -837,53 +837,82 @@ html, body {
    superior para que la escena principal (logo + título) y la barra inferior
    convivan en perfecta armonía sin taparse */
 #fullscreen-scene.has-event-countdown .scene-content {
-  max-width: 1120px;
+  max-width: 1740px;
   padding: 15px 24px;
-  margin-top: 22px;
+  margin-top: 18px;
 }
 
 #fullscreen-scene.has-event-countdown .scene-badge {
-  margin-bottom: 18px;
+  margin-bottom: 16px;
 }
 
 #fullscreen-scene.has-event-countdown .scene-logo-wrapper {
-  padding: 24px 44px;
-  margin-bottom: 20px;
+  padding: 22px 42px;
+  margin-bottom: 18px;
 }
 
 #fullscreen-scene.has-event-countdown .scene-logo-img {
-  max-width: 450px;
+  max-width: 440px;
 }
 
 #fullscreen-scene.has-event-countdown .scene-title {
-  font-size: 54px;
+  font-size: 52px;
   margin-bottom: 6px;
 }
 
 #fullscreen-scene.has-event-countdown .scene-subtitle {
-  font-size: 18px;
-  margin-bottom: 16px;
+  font-size: 17px;
+  margin-bottom: 14px;
 }
 
 #fullscreen-scene.has-event-countdown .scene-visualizer {
-  margin-bottom: 22px;
+  margin-bottom: 18px;
+}
+
+.scene-events-schedule-wrap {
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 1680px;
+  margin: 0 auto;
+}
+
+#fullscreen-scene.has-event-countdown .scene-events-schedule-wrap {
+  display: flex;
+  animation: textEntrance 0.6s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.scene-events-visible-grid {
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 18px;
+  width: 100%;
 }
 
 .scene-event-card {
-  display: none;
+  display: block;
   position: relative;
   width: 940px;
   max-width: 92vw;
   background: linear-gradient(135deg, rgba(16, 24, 33, 0.92) 0%, rgba(8, 12, 17, 0.96) 100%);
-  border: 1.5px solid rgba(0, 255, 102, 0.45);
+  border: 1.5px solid rgba(0, 255, 102, 0.48);
   border-radius: 16px;
-  padding: 14px 22px;
+  padding: 13px 20px;
   box-shadow:
     0 14px 35px rgba(0, 0, 0, 0.8),
     0 0 24px rgba(0, 255, 102, 0.16),
     inset 0 1px 0 rgba(255, 255, 255, 0.1);
   overflow: hidden;
   text-align: left;
+}
+
+.scene-events-visible-grid.is-dual-events .scene-event-card {
+  width: 810px;
+  max-width: 47vw;
+  padding: 12px 16px;
 }
 
 .scene-event-card::before {
@@ -1233,6 +1262,121 @@ html, body {
 .scene-event-card.is-countdown-completed .scene-countdown-completed {
   display: block !important;
   animation: textEntrance 0.5s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Ajustes de proporción cuando hay 2 eventos publicados uno al lado del otro */
+.scene-events-visible-grid.is-dual-events .scene-event-inner {
+  gap: 14px;
+}
+
+.scene-events-visible-grid.is-dual-events .scene-event-left {
+  gap: 12px;
+}
+
+.scene-events-visible-grid.is-dual-events .scene-event-right {
+  padding-left: 14px;
+}
+
+.scene-events-visible-grid.is-dual-events .scene-event-img-frame {
+  width: 68px;
+  height: 68px;
+}
+
+.scene-events-visible-grid.is-dual-events .scene-event-title {
+  font-size: 22px;
+}
+
+.scene-events-visible-grid.is-dual-events .scene-event-desc {
+  font-size: 12px;
+}
+
+.scene-events-visible-grid.is-dual-events .scene-cd-unit {
+  min-width: 48px;
+  padding: 4px 6px;
+}
+
+.scene-events-visible-grid.is-dual-events .scene-cd-digits {
+  font-size: 23px;
+}
+
+.scene-events-visible-grid.is-dual-events .scene-cd-sep {
+  font-size: 19px;
+}
+
+.scene-events-visible-grid.is-dual-events .scene-completed-title {
+  font-size: 19px;
+}
+
+/* BARRA DE EVENTOS EN COLA (A PARTIR DEL 3° EVENTO PUBLICADO EN EL CRONOGRAMA) */
+.scene-events-queue-bar {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(10, 16, 22, 0.92) 0%, rgba(15, 25, 20, 0.92) 100%);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  box-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.75),
+    0 0 14px rgba(251, 191, 36, 0.18);
+  max-width: 92vw;
+}
+
+.scene-events-queue-bar.has-queued-events {
+  display: inline-flex;
+}
+
+.scene-queue-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(251, 191, 36, 0.16);
+  border: 1px solid rgba(251, 191, 36, 0.6);
+  color: #fbbf24;
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+}
+
+.scene-queue-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 11px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #e2e8f0;
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+}
+
+.scene-queue-pill-order {
+  color: #fbbf24;
+  font-weight: 800;
+}
+
+.scene-queue-pill-title {
+  color: #ffffff;
+  font-family: 'Rajdhani', sans-serif;
+  font-weight: 800;
+  font-size: 13px;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+}
+
+.scene-queue-pill-time {
+  color: #00ff66;
+  font-size: 10.5px;
+  font-weight: 700;
 }
 
 /* CUADRO CHICO INFERIOR DE TEMA Y ARTISTA EN PANTALLAS DE CARGA (CUANDO DESAPARECE EL HUD GRANDE) */
