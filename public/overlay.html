@@ -8,7 +8,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
   <link rel="icon" type="image/png" sizes="192x192" href="/assets/favicon-192.png">
   <link rel="apple-touch-icon" href="/assets/favicon-192.png">
-  <link rel="stylesheet" href="/css/overlay.css?v=20261129d">
+  <link rel="stylesheet" href="/css/overlay.css?v=20261129e">
   <link rel="stylesheet" href="/css/multicam.css">
 </head>
 <body>
@@ -245,6 +245,19 @@
               </div>
             </div>
           </div>
+        </div>
+      </div>
+
+      <!-- Cuadro Chico Inferior de Canción y Artista en Pantallas de Carga (Aparece abajo del todo al ocultarse el HUD principal) -->
+      <div id="scene-music-mini-hud" class="scene-music-mini-hud" aria-hidden="true">
+        <div class="scene-music-mini-inner">
+          <span class="scene-music-mini-badge">
+            <span class="scene-music-mini-dot"></span>
+            <span>♫ SONANDO</span>
+          </span>
+          <span id="scene-music-mini-title" class="scene-music-mini-title">NOMBRE DEL TEMA</span>
+          <span class="scene-music-mini-sep">•</span>
+          <span id="scene-music-mini-artist" class="scene-music-mini-artist">Artista</span>
         </div>
       </div>
     </div>
@@ -694,6 +707,6 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="/js/overlay.js?v=20261129a"></script>
+  <script src="/js/overlay.js?v=20261129e"></script>
 </body>
 </html>

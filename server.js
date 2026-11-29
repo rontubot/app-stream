@@ -361,6 +361,7 @@ let liveState = {
     showNotificationOnChange: true,
     notificationVisible: false,
     notificationDurationSec: 8,
+    loadingSceneMiniHud: true,
     startedAt: null,
     pausedAtOffset: 0,
     lastAutoAdvanceAt: 0,
@@ -555,6 +556,9 @@ function loadSettings() {
         if (typeof data.music.notificationDurationSec === 'number') {
           liveState.music.notificationDurationSec = data.music.notificationDurationSec;
         }
+        if (typeof data.music.loadingSceneMiniHud === 'boolean') {
+          liveState.music.loadingSceneMiniHud = data.music.loadingSceneMiniHud;
+        }
       }
       return data;
     }
@@ -627,6 +631,7 @@ function getSettingsPayload() {
       loopMode: ['playlist', 'one', 'off'].includes(liveState.music.loopMode) ? liveState.music.loopMode : 'playlist',
       showNotificationOnChange: liveState.music.showNotificationOnChange !== false,
       notificationDurationSec: typeof liveState.music.notificationDurationSec === 'number' ? liveState.music.notificationDurationSec : 8,
+      loadingSceneMiniHud: liveState.music.loadingSceneMiniHud !== false,
       updatedAt: liveState.music.updatedAt || null
     }
   };
@@ -4368,6 +4373,9 @@ io.on('connection', async (socket) => {
       if (liveState.music.notificationVisible) {
         setMusicHudVisibilityOnServer(true, liveState.music.notificationDurationSec);
       }
+    }
+    if (typeof data.loadingSceneMiniHud === 'boolean') {
+      liveState.music.loadingSceneMiniHud = data.loadingSceneMiniHud;
     }
     liveState.music.updatedAt = Date.now();
     saveSettings();

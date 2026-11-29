@@ -1919,6 +1919,33 @@
           </button>
         </div>
 
+        <!-- Control del Cuadro Chico de Canción y Artista Abajo del Todo en Pantallas de Carga (HUD de Música) -->
+        <div class="bg-cyber-card/85 p-4 rounded-xl border border-cyber-green/40 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3.5 shadow-[0_0_18px_rgba(0,255,102,0.08)]">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-10 h-10 rounded-xl bg-cyber-green/15 border border-cyber-green/60 flex items-center justify-center text-cyber-green shrink-0 shadow-[0_0_12px_rgba(0,255,102,0.25)]">
+              <i data-lucide="disc-3" class="w-5 h-5"></i>
+            </div>
+            <div class="min-w-0">
+              <div class="flex items-center gap-2 flex-wrap">
+                <h3 class="text-xs sm:text-sm font-bold font-chakra uppercase tracking-wide text-white">
+                  HUD DE MÚSICA: CUADRO CHICO INFERIOR EN PANTALLAS DE CARGA
+                </h3>
+                <span id="cfg-loading-mini-hud-badge" class="px-2 py-0.5 rounded bg-cyber-green/20 text-cyber-green text-[10px] font-mono font-bold border border-cyber-green/40 uppercase">
+                  ACTIVO EN CARGA
+                </span>
+              </div>
+              <p class="text-[11px] text-gray-400 mt-0.5">
+                En las pantallas de carga (Iniciando, En Pausa, Finalizado), cuando desaparece el HUD grande de la música deja abajo del todo un cuadro chico con el nombre del tema y el artista.
+              </p>
+            </div>
+          </div>
+
+          <button id="btn-cfg-loading-mini-hud" type="button" class="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-cyber-green text-black font-chakra font-extrabold text-xs uppercase hover:bg-emerald-400 transition-all flex items-center justify-center gap-2 shadow-[0_0_15px_rgba(0,255,102,0.3)] cursor-pointer shrink-0">
+            <i data-lucide="disc-3" class="w-4 h-4"></i>
+            <span id="text-cfg-loading-mini-hud">CUADRO EN CARGA: ON</span>
+          </button>
+        </div>
+
         <!-- Controles Marquesina Superior -->
         <div class="bg-cyber-card/80 p-4 rounded-xl border border-cyber-border space-y-3">
           <label class="text-xs font-chakra font-bold text-gray-200 flex items-center gap-2">
@@ -2569,6 +2596,18 @@
                 <option value="12">12 segundos</option>
                 <option value="0">Fija (Siempre visible)</option>
               </select>
+            </div>
+
+            <!-- Cuadro Chico Fijo en Pantallas de Carga al desaparecer el HUD -->
+            <div class="pt-2 border-t border-cyber-border/60 flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <span class="text-[11px] font-chakra font-bold text-gray-200 uppercase block">HUD en Pantallas de Carga</span>
+                <span class="text-[10px] text-gray-400 block truncate">Dejar cuadro chico abajo al ocultarse el HUD</span>
+              </div>
+              <button id="btn-music-loading-mini-hud" type="button" class="px-2.5 py-1 rounded-lg bg-cyber-green text-black border border-cyber-green font-chakra font-extrabold text-[10px] uppercase flex items-center gap-1 shadow-[0_0_10px_rgba(0,255,102,0.3)] transition-all cursor-pointer shrink-0" title="Mostrar un cuadro chico abajo del todo con el nombre del tema y artista en las pantallas de carga cuando desaparece el HUD principal">
+                <i data-lucide="disc-3" class="w-3.5 h-3.5"></i>
+                <span id="text-music-loading-mini-hud">ACTIVO: ON</span>
+              </button>
             </div>
           </div>
 

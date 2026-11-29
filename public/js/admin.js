@@ -5097,6 +5097,11 @@ const btnMusicAutoplay = document.getElementById('btn-music-autoplay');
 const textMusicAutoplay = document.getElementById('text-music-autoplay');
 const btnMusicAutoNotify = document.getElementById('btn-music-auto-notify');
 const textMusicAutoNotify = document.getElementById('text-music-auto-notify');
+const btnMusicLoadingMiniHud = document.getElementById('btn-music-loading-mini-hud');
+const textMusicLoadingMiniHud = document.getElementById('text-music-loading-mini-hud');
+const btnCfgLoadingMiniHud = document.getElementById('btn-cfg-loading-mini-hud');
+const textCfgLoadingMiniHud = document.getElementById('text-cfg-loading-mini-hud');
+const cfgLoadingMiniHudBadge = document.getElementById('cfg-loading-mini-hud-badge');
 
 const btnMusicMute = document.getElementById('btn-music-mute');
 const iconMusicVolume = document.getElementById('icon-music-volume');
@@ -6401,6 +6406,58 @@ if (btnMusicAutoNotify) {
   });
 }
 
+function handleToggleLoadingSceneMiniHud() {
+  const curr = !(currentLiveState.music && currentLiveState.music.loadingSceneMiniHud === false);
+  const next = !curr;
+  if (currentLiveState.music) {
+    currentLiveState.music.loadingSceneMiniHud = next;
+  }
+  syncMusicLoadingMiniHudAdminUI(next);
+  socket.emit('music-update-settings', { loadingSceneMiniHud: next }, () => {
+    showToast(next
+      ? '💿 Cuadro chico de canción en pantallas de carga ACTIVADO'
+      : '⏸️ Cuadro chico de canción en pantallas de carga DESACTIVADO');
+  });
+}
+
+function syncMusicLoadingMiniHudAdminUI(isEnabled) {
+  const on = isEnabled !== false;
+  if (btnMusicLoadingMiniHud && textMusicLoadingMiniHud) {
+    if (on) {
+      btnMusicLoadingMiniHud.className = 'px-2.5 py-1 rounded-lg bg-cyber-green text-black border border-cyber-green font-chakra font-extrabold text-[10px] uppercase flex items-center gap-1 shadow-[0_0_10px_rgba(0,255,102,0.3)] transition-all cursor-pointer shrink-0';
+      textMusicLoadingMiniHud.textContent = 'ACTIVO: ON';
+    } else {
+      btnMusicLoadingMiniHud.className = 'px-2.5 py-1 rounded-lg bg-cyber-card border border-cyber-border text-gray-400 font-chakra font-bold text-[10px] uppercase flex items-center gap-1 transition-all cursor-pointer shrink-0';
+      textMusicLoadingMiniHud.textContent = 'APAGADO: OFF';
+    }
+  }
+  if (btnCfgLoadingMiniHud && textCfgLoadingMiniHud) {
+    if (on) {
+      btnCfgLoadingMiniHud.className = 'w-full sm:w-auto px-4 py-2.5 rounded-xl bg-cyber-green text-black font-chakra font-extrabold text-xs uppercase hover:bg-emerald-400 transition-all flex items-center justify-center gap-2 shadow-[0_0_15px_rgba(0,255,102,0.3)] cursor-pointer shrink-0';
+      textCfgLoadingMiniHud.textContent = 'CUADRO EN CARGA: ON';
+    } else {
+      btnCfgLoadingMiniHud.className = 'w-full sm:w-auto px-4 py-2.5 rounded-xl bg-cyber-card border border-cyber-border hover:border-cyber-green text-gray-300 hover:text-cyber-green font-chakra font-extrabold text-xs uppercase transition-all flex items-center justify-center gap-2 cursor-pointer shrink-0';
+      textCfgLoadingMiniHud.textContent = 'CUADRO EN CARGA: OFF';
+    }
+  }
+  if (cfgLoadingMiniHudBadge) {
+    if (on) {
+      cfgLoadingMiniHudBadge.className = 'px-2 py-0.5 rounded bg-cyber-green/20 text-cyber-green text-[10px] font-mono font-bold border border-cyber-green/40 uppercase';
+      cfgLoadingMiniHudBadge.textContent = 'ACTIVO EN CARGA';
+    } else {
+      cfgLoadingMiniHudBadge.className = 'px-2 py-0.5 rounded bg-gray-800 text-gray-400 text-[10px] font-mono font-bold border border-gray-700 uppercase';
+      cfgLoadingMiniHudBadge.textContent = 'APAGADO EN CARGA';
+    }
+  }
+}
+
+if (btnMusicLoadingMiniHud) {
+  btnMusicLoadingMiniHud.addEventListener('click', handleToggleLoadingSceneMiniHud);
+}
+if (btnCfgLoadingMiniHud) {
+  btnCfgLoadingMiniHud.addEventListener('click', handleToggleLoadingSceneMiniHud);
+}
+
 if (selectMusicNotifyDuration) {
   selectMusicNotifyDuration.addEventListener('change', () => {
     const dur = parseInt(selectMusicNotifyDuration.value, 10);
@@ -6805,6 +6862,7 @@ function syncMusicAdminUI(music) {
   if (selectMusicNotifyDuration && typeof music.notificationDurationSec === 'number') {
     selectMusicNotifyDuration.value = String(music.notificationDurationSec);
   }
+  syncMusicLoadingMiniHudAdminUI(music.loadingSceneMiniHud !== false);
 
   // En el panel solo cargamos metadatos (preload="metadata") totalmente en silencio para conocer la duración si hiciera falta, NUNCA reproducimos audio
   if (adminMusicAudio && track && track.url) {

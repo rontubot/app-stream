@@ -2068,14 +2068,42 @@ const musicNowPlayingHud = document.getElementById('music-now-playing-hud');
 const obsMusicCover = document.getElementById('obs-music-cover');
 const obsMusicTitle = document.getElementById('obs-music-title');
 const obsMusicArtist = document.getElementById('obs-music-artist');
+const sceneMusicMiniHud = document.getElementById('scene-music-mini-hud');
+const sceneMusicMiniTitle = document.getElementById('scene-music-mini-title');
+const sceneMusicMiniArtist = document.getElementById('scene-music-mini-artist');
 
 let currentObsMusicState = {
   isPlaying: false,
   currentTrackId: null,
+  currentTrack: null,
   volume: 75,
   isMuted: false,
-  notificationDurationSec: 8
+  notificationDurationSec: 8,
+  loadingSceneMiniHud: true
 };
+
+function updateSceneMusicMiniHud() {
+  if (!sceneMusicMiniHud) return;
+  const track = currentObsMusicState && currentObsMusicState.currentTrack;
+  if (track) {
+    if (sceneMusicMiniTitle) {
+      sceneMusicMiniTitle.textContent = track.title || 'CANCIÓN EN VIVO';
+    }
+    if (sceneMusicMiniArtist) {
+      sceneMusicMiniArtist.textContent = track.artist || 'Artista';
+    }
+  }
+  const isMainHudVisible = !!(musicNowPlayingHud && musicNowPlayingHud.classList.contains('is-visible'));
+  const shouldShowMini = !!(
+    currentObsMusicState &&
+    currentObsMusicState.loadingSceneMiniHud !== false &&
+    currentObsMusicState.isPlaying &&
+    track &&
+    track.title &&
+    !isMainHudVisible
+  );
+  sceneMusicMiniHud.classList.toggle('is-visible', shouldShowMini);
+}
 let musicHudHideTimer = null;
 let lastNotifiedPlayKeyOnObs = null;
 
@@ -2403,10 +2431,14 @@ function showMusicNowPlayingHud(track, durationSec = 8) {
     musicNowPlayingHud.classList.add('is-visible');
   }
 
+  currentObsMusicState.currentTrack = track;
+  updateSceneMusicMiniHud();
+
   const dur = typeof durationSec === 'number' ? durationSec : 8;
   if (dur > 0) {
     musicHudHideTimer = setTimeout(() => {
       musicNowPlayingHud.classList.remove('is-visible', 'is-pop-refresh');
+      updateSceneMusicMiniHud();
     }, dur * 1000);
   }
 }
@@ -2419,6 +2451,7 @@ function hideMusicNowPlayingHud() {
   if (musicNowPlayingHud) {
     musicNowPlayingHud.classList.remove('is-visible', 'is-pop-refresh');
   }
+  updateSceneMusicMiniHud();
 }
 
 if (obsMusicAudio) {
@@ -2455,6 +2488,7 @@ socket.on('music-command', (cmd) => {
   if (cmd.action === 'play' && cmd.track && cmd.track.url) {
     currentObsMusicState.isPlaying = true;
     currentObsMusicState.currentTrackId = cmd.track.id || null;
+    currentObsMusicState.currentTrack = cmd.track;
 
     const triggerKey = `${cmd.track.id || cmd.track.url}:${cmd.playTriggeredAt || cmd.startedAt || ''}`;
 
@@ -2469,6 +2503,7 @@ socket.on('music-command', (cmd) => {
         showMusicNowPlayingHud(cmd.track, dur);
       }
     }
+    updateSceneMusicMiniHud();
 
     // Si es el iframe de vista previa (?preview=1) dentro del Panel de Host, NUNCA reproducir sonido para evitar eco
     if (isOverlayEmbeddedPreview) {
@@ -2497,11 +2532,13 @@ socket.on('music-command', (cmd) => {
     currentObsMusicState.isPlaying = false;
     lastExecutedPlayTriggerKey = '';
     fadeOutAndPauseObsMusic(cmd.offsetSec);
+    updateSceneMusicMiniHud();
   } else if (cmd.action === 'stop') {
     currentObsMusicState.isPlaying = false;
     lastExecutedPlayTriggerKey = '';
     fadeOutAndStopObsMusic();
     hideMusicNowPlayingHud();
+    updateSceneMusicMiniHud();
   } else if (cmd.action === 'seek' && typeof cmd.offsetSec === 'number') {
     if (!isOverlayEmbeddedPreview && obsMusicAudio.readyState >= 1) {
       try { obsMusicAudio.currentTime = cmd.offsetSec; } catch (e) {}
@@ -2529,6 +2566,7 @@ function updateOverlayMusicFromState(music) {
     }
     showMusicNowPlayingHud(track, remSec);
   }
+  updateSceneMusicMiniHud();
 
   if (!obsMusicAudio || !track || !track.url) {
     if (!music.isPlaying && obsMusicAudio && !obsMusicAudio.paused) {
