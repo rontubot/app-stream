@@ -5339,6 +5339,58 @@ function resizeImageBlobToCoverDataUrl(blob, maxSize = 320) {
   });
 }
 
+function removeId3UnsyncBytes(u8) {
+  if (!u8 || u8.length < 2) return u8;
+  const out = [];
+  for (let i = 0; i < u8.length; i++) {
+    out.push(u8[i]);
+    if (u8[i] === 0xff && i + 1 < u8.length && u8[i + 1] === 0x00) {
+      i++;
+    }
+  }
+  return new Uint8Array(out);
+}
+
+function findEmbeddedImageInBytes(u8) {
+  if (!u8 || u8.length < 16) return null;
+  const maxScan = Math.min(u8.length - 8, 512);
+  for (let i = 0; i < maxScan; i++) {
+    // JPEG (FF D8 FF)
+    if (u8[i] === 0xff && u8[i + 1] === 0xd8 && u8[i + 2] === 0xff) {
+      return { bytes: u8.subarray(i), mime: 'image/jpeg' };
+    }
+    // PNG (89 50 4E 47)
+    if (u8[i] === 0x89 && u8[i + 1] === 0x50 && u8[i + 2] === 0x4e && u8[i + 3] === 0x47) {
+      return { bytes: u8.subarray(i), mime: 'image/png' };
+    }
+    // WebP (RIFF....WEBP)
+    if (
+      u8[i] === 0x52 && u8[i + 1] === 0x49 && u8[i + 2] === 0x46 && u8[i + 3] === 0x46 &&
+      i + 12 <= u8.length &&
+      u8[i + 8] === 0x57 && u8[i + 9] === 0x45 && u8[i + 10] === 0x42 && u8[i + 11] === 0x50
+    ) {
+      return { bytes: u8.subarray(i), mime: 'image/webp' };
+    }
+  }
+  return null;
+}
+
+function findAsciiSeqInBytes(u8, asciiStr, startOffset = 0) {
+  const len = asciiStr.length;
+  const max = u8.length - len;
+  for (let i = startOffset; i <= max; i++) {
+    let ok = true;
+    for (let j = 0; j < len; j++) {
+      if (u8[i + j] !== asciiStr.charCodeAt(j)) {
+        ok = false;
+        break;
+      }
+    }
+    if (ok) return i;
+  }
+  return -1;
+}
+
 async function extractAudioMetadataFromFile(file) {
   const fallback = parseCleanFilenameMeta(file.name);
   const meta = {
@@ -5372,63 +5424,104 @@ async function extractAudioMetadataFromFile(file) {
     meta.duration = await durationPromise;
   } catch (e) {}
 
-  // 2. Leer cabecera ID3v2 si existe (primeros 1.5 MB para alcanzar portadas APIC)
+  // 2. Leer cabecera ID3v2 completa según el tamaño real del tag (soporta portadas grandes de varios MB)
   try {
-    const slice = file.slice(0, Math.min(file.size, 1572864));
+    const headerBuf = await file.slice(0, Math.min(file.size, 16)).arrayBuffer();
+    const hBytes = new Uint8Array(headerBuf);
+    let bytesToRead = Math.min(file.size, 3 * 1024 * 1024);
+    if (hBytes.length >= 10 && hBytes[0] === 0x49 && hBytes[1] === 0x44 && hBytes[2] === 0x33) {
+      const tagSize = ((hBytes[6] & 0x7f) << 21) | ((hBytes[7] & 0x7f) << 14) | ((hBytes[8] & 0x7f) << 7) | (hBytes[9] & 0x7f);
+      bytesToRead = Math.min(file.size, Math.max(2 * 1024 * 1024, Math.min(15 * 1024 * 1024, 10 + tagSize + 64)));
+    }
+
+    const slice = file.slice(0, bytesToRead);
     const buf = await slice.arrayBuffer();
     const bytes = new Uint8Array(buf);
+
     if (bytes.length > 10 && bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) {
-      const version = bytes[3]; // 3 = ID3v2.3, 4 = ID3v2.4
+      const version = bytes[3]; // 2 = ID3v2.2, 3 = ID3v2.3, 4 = ID3v2.4
+      const globalUnsync = !!(bytes[5] & 0x80);
       const tagSize = ((bytes[6] & 0x7f) << 21) | ((bytes[7] & 0x7f) << 14) | ((bytes[8] & 0x7f) << 7) | (bytes[9] & 0x7f);
       const limit = Math.min(bytes.length, 10 + tagSize);
-      let offset = 10;
 
-      while (offset + 10 <= limit) {
-        const frameId = String.fromCharCode(bytes[offset], bytes[offset + 1], bytes[offset + 2], bytes[offset + 3]);
-        if (!/^[A-Z0-9]{4}$/.test(frameId)) break;
+      // Recorrido estándar de frames para título, artista, álbum y portada
+      let offset = 10;
+      const headerLen = version === 2 ? 6 : 10;
+
+      while (offset + headerLen <= limit) {
+        const frameId = version === 2
+          ? String.fromCharCode(bytes[offset], bytes[offset + 1], bytes[offset + 2])
+          : String.fromCharCode(bytes[offset], bytes[offset + 1], bytes[offset + 2], bytes[offset + 3]);
+
+        if (version === 2 ? !/^[A-Z0-9]{3}$/.test(frameId) : !/^[A-Z0-9]{4}$/.test(frameId)) {
+          break;
+        }
 
         let frameSize = 0;
-        if (version === 4) {
-          frameSize = ((bytes[offset + 4] & 0x7f) << 21) | ((bytes[offset + 5] & 0x7f) << 14) | ((bytes[offset + 6] & 0x7f) << 7) | (bytes[offset + 7] & 0x7f);
+        if (version === 2) {
+          frameSize = (bytes[offset + 3] << 16) | (bytes[offset + 4] << 8) | bytes[offset + 5];
+        } else if (version === 4) {
+          const sizeSync = ((bytes[offset + 4] & 0x7f) << 21) | ((bytes[offset + 5] & 0x7f) << 14) | ((bytes[offset + 6] & 0x7f) << 7) | (bytes[offset + 7] & 0x7f);
+          const sizeStd = ((bytes[offset + 4] << 24) >>> 0) + (bytes[offset + 5] << 16) + (bytes[offset + 6] << 8) + bytes[offset + 7];
+          const nextOffSync = offset + 10 + sizeSync;
+          const nextLooksValidSync = nextOffSync + 4 <= limit && /^[A-Z0-9]{4}$/.test(String.fromCharCode(bytes[nextOffSync], bytes[nextOffSync + 1], bytes[nextOffSync + 2], bytes[nextOffSync + 3]));
+          frameSize = (nextLooksValidSync || offset + 10 + sizeStd > limit) ? sizeSync : sizeStd;
         } else {
-          frameSize = (bytes[offset + 4] << 24) | (bytes[offset + 5] << 16) | (bytes[offset + 6] << 8) | bytes[offset + 7];
+          frameSize = ((bytes[offset + 4] << 24) >>> 0) + (bytes[offset + 5] << 16) + (bytes[offset + 6] << 8) + bytes[offset + 7];
         }
-        if (frameSize <= 0 || offset + 10 + frameSize > bytes.length) break;
 
-        const content = bytes.subarray(offset + 10, offset + 10 + frameSize);
-        if (frameId === 'TIT2' && content.length > 1) {
+        if (frameSize <= 0 || offset + headerLen + frameSize > bytes.length) break;
+
+        const frameUnsync = globalUnsync || (version >= 3 && !!(bytes[offset + 9] & 0x02));
+        let content = bytes.subarray(offset + headerLen, offset + headerLen + frameSize);
+        if (frameUnsync) content = removeId3UnsyncBytes(content);
+
+        if ((frameId === 'TIT2' || frameId === 'TT2') && content.length > 1) {
           const val = decodeId3String(content.subarray(1), content[0]);
           if (val) meta.title = val;
-        } else if (frameId === 'TPE1' && content.length > 1) {
+        } else if ((frameId === 'TPE1' || frameId === 'TP1') && content.length > 1) {
           const val = decodeId3String(content.subarray(1), content[0]);
           if (val) meta.artist = val;
-        } else if (frameId === 'TALB' && content.length > 1) {
+        } else if ((frameId === 'TALB' || frameId === 'TAL') && content.length > 1) {
           const val = decodeId3String(content.subarray(1), content[0]);
           if (val) meta.album = val;
-        } else if (frameId === 'APIC' && content.length > 8 && !meta.coverDataUrl) {
-          // Buscar inicio de JPEG (FF D8 FF) o PNG (89 50 4E 47) dentro del frame APIC
-          let imgStart = -1;
-          let mime = 'image/jpeg';
-          for (let i = 1; i < Math.min(content.length - 4, 120); i++) {
-            if (content[i] === 0xff && content[i + 1] === 0xd8 && content[i + 2] === 0xff) {
-              imgStart = i;
-              mime = 'image/jpeg';
-              break;
-            }
-            if (content[i] === 0x89 && content[i + 1] === 0x50 && content[i + 2] === 0x4e && content[i + 3] === 0x47) {
-              imgStart = i;
-              mime = 'image/png';
-              break;
-            }
+        } else if ((frameId === 'APIC' || frameId === 'PIC') && content.length > 16 && !meta.coverDataUrl) {
+          let imgFound = findEmbeddedImageInBytes(content);
+          if (!imgFound) {
+            imgFound = findEmbeddedImageInBytes(removeId3UnsyncBytes(content));
           }
-          if (imgStart !== -1) {
-            const imgBytes = content.subarray(imgStart);
-            const blob = new Blob([imgBytes], { type: mime });
+          if (imgFound) {
+            const blob = new Blob([imgFound.bytes], { type: imgFound.mime });
             meta.coverDataUrl = await resizeImageBlobToCoverDataUrl(blob, 320);
           }
         }
 
-        offset += 10 + frameSize;
+        offset += headerLen + frameSize;
+      }
+
+      // Respaldo directo: si el recorrido secuencial se interrumpió antes de llegar a APIC/PIC, buscar la firma "APIC" directamente
+      if (!meta.coverDataUrl) {
+        const tagSlice = bytes.subarray(0, limit);
+        let searchAt = 10;
+        while (searchAt < tagSlice.length - 20 && !meta.coverDataUrl) {
+          const apicPos = findAsciiSeqInBytes(tagSlice, 'APIC', searchAt);
+          if (apicPos === -1 || apicPos + 14 >= tagSlice.length) break;
+
+          const sizeStd = ((tagSlice[apicPos + 4] << 24) >>> 0) + (tagSlice[apicPos + 5] << 16) + (tagSlice[apicPos + 6] << 8) + tagSlice[apicPos + 7];
+          const sizeSync = ((tagSlice[apicPos + 4] & 0x7f) << 21) | ((tagSlice[apicPos + 5] & 0x7f) << 14) | ((tagSlice[apicPos + 6] & 0x7f) << 7) | (tagSlice[apicPos + 7] & 0x7f);
+          const chosenEnd = (apicPos + 10 + sizeStd <= tagSlice.length && sizeStd > 32)
+            ? apicPos + 10 + sizeStd
+            : Math.min(tagSlice.length, apicPos + 10 + Math.max(sizeSync, 512000));
+
+          const rawPayload = tagSlice.subarray(apicPos + 10, chosenEnd);
+          let imgFound = findEmbeddedImageInBytes(rawPayload) || findEmbeddedImageInBytes(removeId3UnsyncBytes(rawPayload));
+          if (imgFound && imgFound.bytes.length > 64) {
+            const blob = new Blob([imgFound.bytes], { type: imgFound.mime });
+            meta.coverDataUrl = await resizeImageBlobToCoverDataUrl(blob, 320);
+            break;
+          }
+          searchAt = apicPos + 4;
+        }
       }
     }
   } catch (e) {
@@ -5451,6 +5544,16 @@ if (inputMusicFiles) {
       if (musicFileSelectedLabel) {
         musicFileSelectedLabel.textContent = `🎵 Seleccionado: ${f.name}`;
       }
+      // Si no hay un archivo de portada manual seleccionado en el input de imagen, reiniciar antes de extraer del MP3
+      if (!inputMusicCoverFile || !inputMusicCoverFile.files || inputMusicCoverFile.files.length === 0) {
+        pendingUploadCoverDataUrl = '';
+        if (musicUploadCoverPreview) musicUploadCoverPreview.src = DEFAULT_MUSIC_COVER;
+        if (musicCoverStatusTag) {
+          musicCoverStatusTag.textContent = 'Predeterminada';
+          musicCoverStatusTag.className = 'text-[10px] font-mono text-gray-400';
+        }
+        if (btnMusicClearCover) btnMusicClearCover.classList.add('hidden');
+      }
       const meta = await extractAudioMetadataFromFile(f);
       if (inputMusicTitle) inputMusicTitle.value = meta.title;
       if (inputMusicArtist) inputMusicArtist.value = meta.artist;
@@ -5458,7 +5561,7 @@ if (inputMusicFiles) {
         pendingUploadCoverDataUrl = meta.coverDataUrl;
         if (musicUploadCoverPreview) musicUploadCoverPreview.src = meta.coverDataUrl;
         if (musicCoverStatusTag) {
-          musicCoverStatusTag.textContent = 'Extraída del álbum';
+          musicCoverStatusTag.textContent = '✓ Portada detectada en el MP3';
           musicCoverStatusTag.className = 'text-[10px] font-mono text-cyber-green font-bold';
         }
         if (btnMusicClearCover) btnMusicClearCover.classList.remove('hidden');
@@ -5600,17 +5703,21 @@ if (btnSubmitMusicUpload) {
           musicUploadStatusText.textContent = `Subiendo (${i + 1}/${files.length}): ${finalTitle}...`;
         }
 
-        // 1. Subir portada si la canción tiene imagen de álbum
+        // 1. Subir portada si el cliente extrajo o seleccionó imagen de álbum
         let coverUrl = '';
         if (coverDataUrlToUse) {
           coverUrl = await uploadCoverDataUrlToServer(coverDataUrlToUse);
         }
 
-        // 2. Subir archivo de audio binario con progreso
+        // 2. Subir archivo de audio binario con progreso (el servidor también extrae la portada del MP3 si tiene)
         const uploadedAudio = await uploadAudioFileBinaryToServer(file, (pct) => {
           if (musicUploadPercent) musicUploadPercent.textContent = `${pct}%`;
           if (musicUploadBar) musicUploadBar.style.width = `${pct}%`;
         });
+
+        if (!coverUrl && uploadedAudio && uploadedAudio.extractedCoverUrl) {
+          coverUrl = uploadedAudio.extractedCoverUrl;
+        }
 
         // 3. Registrar la canción en el servidor y agregarla a la playlist
         await new Promise((resolve) => {
@@ -6077,7 +6184,8 @@ if (btnMusicPlayPause) {
     } else {
       socket.emit('music-play', {
         trackId: m.currentTrackId || null,
-        offsetSec: adminMusicAudio && adminMusicAudio.currentTime > 0 ? adminMusicAudio.currentTime : (m.pausedAtOffset || 0)
+        offsetSec: adminMusicAudio && adminMusicAudio.currentTime > 0 ? adminMusicAudio.currentTime : (m.pausedAtOffset || 0),
+        triggerNotification: true
       });
     }
   });

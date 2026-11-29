@@ -1341,6 +1341,225 @@ function getOrderedTracksForActivePlaylist(playlistId = null) {
   return (pl.trackIds || []).map(id => map.get(id)).filter(Boolean);
 }
 
+// ============================================================
+// EXTRACTOR SERVIDOR DE PORTADA (APIC / PIC) Y METADATOS ID3v2 DE ARCHIVOS MP3
+// ============================================================
+function removeId3Unsynchronisation(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 2) return buf;
+  const out = [];
+  for (let i = 0; i < buf.length; i++) {
+    out.push(buf[i]);
+    if (buf[i] === 0xff && i + 1 < buf.length && buf[i + 1] === 0x00) {
+      i++; // Saltar byte 0x00 insertado por unsynchronisation
+    }
+  }
+  return Buffer.from(out);
+}
+
+function locateImageSliceInBuffer(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 16) return null;
+  // Buscar inicio de JPEG (FF D8 FF), PNG (89 50 4E 47 0D 0A 1A 0A) o WebP (RIFF....WEBP)
+  const maxScan = Math.min(buf.length - 8, 512);
+  for (let i = 0; i < maxScan; i++) {
+    // JPEG
+    if (buf[i] === 0xff && buf[i + 1] === 0xd8 && buf[i + 2] === 0xff) {
+      return {
+        buffer: buf.subarray(i),
+        mime: 'image/jpeg',
+        ext: '.jpg'
+      };
+    }
+    // PNG
+    if (
+      buf[i] === 0x89 &&
+      buf[i + 1] === 0x50 &&
+      buf[i + 2] === 0x4e &&
+      buf[i + 3] === 0x47
+    ) {
+      return {
+        buffer: buf.subarray(i),
+        mime: 'image/png',
+        ext: '.png'
+      };
+    }
+    // WebP ("RIFF" .... "WEBP")
+    if (
+      buf[i] === 0x52 &&
+      buf[i + 1] === 0x49 &&
+      buf[i + 2] === 0x46 &&
+      buf[i + 3] === 0x46 &&
+      i + 12 <= buf.length &&
+      buf[i + 8] === 0x57 &&
+      buf[i + 9] === 0x45 &&
+      buf[i + 10] === 0x42 &&
+      buf[i + 11] === 0x50
+    ) {
+      return {
+        buffer: buf.subarray(i),
+        mime: 'image/webp',
+        ext: '.webp'
+      };
+    }
+  }
+  return null;
+}
+
+function extractEmbeddedCoverFromAudioBuffer(buffer) {
+  try {
+    if (!Buffer.isBuffer(buffer) || buffer.length < 32) return null;
+
+    // Verificar cabecera ID3v2 ("ID3")
+    if (buffer[0] === 0x49 && buffer[1] === 0x44 && buffer[2] === 0x33) {
+      const version = buffer[3]; // 2, 3 o 4
+      const tagFlags = buffer[5];
+      const globalUnsync = !!(tagFlags & 0x80);
+      const tagSize =
+        ((buffer[6] & 0x7f) << 21) |
+        ((buffer[7] & 0x7f) << 14) |
+        ((buffer[8] & 0x7f) << 7) |
+        (buffer[9] & 0x7f);
+      const tagEnd = Math.min(buffer.length, 10 + tagSize);
+      const tagRegion = buffer.subarray(0, tagEnd);
+
+      // 1. Escaneo directo de firma "APIC" (ID3v2.3 y ID3v2.4) dentro del bloque ID3
+      let searchPos = 10;
+      while (searchPos < tagRegion.length - 20) {
+        const apicIdx = tagRegion.indexOf('APIC', searchPos, 'ascii');
+        if (apicIdx === -1 || apicIdx + 14 >= tagRegion.length) break;
+
+        // Calcular ambos tamaños posibles (Big-Endian 32-bit estándar y Synchsafe 28-bit de ID3v2.4)
+        const sizeStd =
+          ((tagRegion[apicIdx + 4] << 24) >>> 0) +
+          (tagRegion[apicIdx + 5] << 16) +
+          (tagRegion[apicIdx + 6] << 8) +
+          tagRegion[apicIdx + 7];
+        const sizeSync =
+          ((tagRegion[apicIdx + 4] & 0x7f) << 21) |
+          ((tagRegion[apicIdx + 5] & 0x7f) << 14) |
+          ((tagRegion[apicIdx + 6] & 0x7f) << 7) |
+          (tagRegion[apicIdx + 7] & 0x7f);
+
+        const frameFlags2 = tagRegion[apicIdx + 9] || 0;
+        const frameUnsync = globalUnsync || !!(frameFlags2 & 0x02);
+
+        const candidateSizes = version === 4 ? [sizeSync, sizeStd] : [sizeStd, sizeSync];
+        for (const fSize of candidateSizes) {
+          if (fSize > 32 && apicIdx + 10 + fSize <= tagRegion.length) {
+            let rawFrame = tagRegion.subarray(apicIdx + 10, apicIdx + 10 + fSize);
+            if (frameUnsync) {
+              rawFrame = removeId3Unsynchronisation(rawFrame);
+            }
+            const img = locateImageSliceInBuffer(rawFrame);
+            if (img && img.buffer.length > 64) {
+              return img;
+            }
+            // Si tenía unsynchronisation sin flag explícito
+            const deunsynced = removeId3Unsynchronisation(rawFrame);
+            const img2 = locateImageSliceInBuffer(deunsynced);
+            if (img2 && img2.buffer.length > 64) {
+              return img2;
+            }
+          }
+        }
+
+        // Si el tamaño del frame excedía el límite pero el encabezado imagen está justo después de APIC
+        let fallbackSlice = tagRegion.subarray(apicIdx + 10, tagRegion.length);
+        if (frameUnsync) fallbackSlice = removeId3Unsynchronisation(fallbackSlice);
+        const fallbackImg = locateImageSliceInBuffer(fallbackSlice);
+        if (fallbackImg && fallbackImg.buffer.length > 64) {
+          return fallbackImg;
+        }
+
+        searchPos = apicIdx + 4;
+      }
+
+      // 2. Escaneo de firma "PIC" para archivos ID3v2.2
+      if (version === 2) {
+        let picPos = 10;
+        while (picPos < tagRegion.length - 16) {
+          const picIdx = tagRegion.indexOf('PIC', picPos, 'ascii');
+          if (picIdx === -1 || picIdx + 10 >= tagRegion.length) break;
+          const fSize = (tagRegion[picIdx + 3] << 16) | (tagRegion[picIdx + 4] << 8) | tagRegion[picIdx + 5];
+          if (fSize > 32 && picIdx + 6 + fSize <= tagRegion.length) {
+            let rawFrame = tagRegion.subarray(picIdx + 6, picIdx + 6 + fSize);
+            if (globalUnsync) rawFrame = removeId3Unsynchronisation(rawFrame);
+            const img = locateImageSliceInBuffer(rawFrame);
+            if (img && img.buffer.length > 64) {
+              return img;
+            }
+          }
+          picPos = picIdx + 3;
+        }
+      }
+    }
+
+    // 3. Soporte para archivos M4A / MP4 (átomo "covr" -> "data")
+    const covrIdx = buffer.indexOf('covr', 0, 'ascii');
+    if (covrIdx !== -1 && covrIdx + 24 < buffer.length) {
+      const sliceAfterCovr = buffer.subarray(covrIdx, Math.min(buffer.length, covrIdx + 4 * 1024 * 1024));
+      const img = locateImageSliceInBuffer(sliceAfterCovr);
+      if (img && img.buffer.length > 64) {
+        return img;
+      }
+    }
+  } catch (err) {
+    console.warn('Error extrayendo portada embebida del audio:', err.message);
+  }
+  return null;
+}
+
+async function saveExtractedCoverToUploads(imgObj) {
+  if (!imgObj || !Buffer.isBuffer(imgObj.buffer) || imgObj.buffer.length < 64) return '';
+  try {
+    const ext = imgObj.ext || '.jpg';
+    const mime = imgObj.mime || 'image/jpeg';
+    const cleanName = `cover-${Date.now()}-${Math.random().toString(36).substring(2, 7)}${ext}`;
+    fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+    const filePath = path.join(UPLOADS_DIR, cleanName);
+    fs.writeFileSync(filePath, imgObj.buffer);
+    await saveUploadedFileToDb(cleanName, mime, imgObj.buffer.toString('base64'));
+    return `/uploads/${cleanName}`;
+  } catch (err) {
+    console.warn('No se pudo guardar portada extraída:', err.message);
+    return '';
+  }
+}
+
+async function backfillMissingTrackCovers() {
+  if (!musicData || !Array.isArray(musicData.tracks)) return false;
+  let updatedAny = false;
+  for (const track of musicData.tracks) {
+    if (!track || (track.coverUrl && String(track.coverUrl).trim() !== '')) continue;
+    if (!track.url || !track.url.startsWith('/uploads/')) continue;
+    const filename = path.basename(track.url);
+    const localAudioPath = path.join(UPLOADS_DIR, filename);
+    if (!fs.existsSync(localAudioPath)) continue;
+    try {
+      const audioBuf = fs.readFileSync(localAudioPath);
+      const extracted = extractEmbeddedCoverFromAudioBuffer(audioBuf);
+      if (extracted) {
+        const savedCoverUrl = await saveExtractedCoverToUploads(extracted);
+        if (savedCoverUrl) {
+          track.coverUrl = savedCoverUrl;
+          updatedAny = true;
+          if (liveState.music && liveState.music.currentTrackId === track.id && liveState.music.currentTrack) {
+            liveState.music.currentTrack.coverUrl = savedCoverUrl;
+          }
+          console.log(`🎨 Portada extraída automáticamente del MP3 para: "${track.title}" -> ${savedCoverUrl}`);
+        }
+      }
+    } catch (e) {}
+  }
+
+  if (updatedAny) {
+    saveMusicData(musicData);
+    saveSettings();
+    io.emit('music-data-updated', musicData);
+    io.emit('state-update', liveState);
+  }
+  return updatedAny;
+}
+
 // Inicialización de datos
 let savedSettings = loadSettings();
 let presenters = loadPresenters();
@@ -1349,6 +1568,9 @@ questions = loadQuestions();
 saveQuestions(questions, false);
 musicData = loadMusicData();
 saveMusicData(musicData, false);
+setTimeout(() => {
+  backfillMissingTrackCovers().catch(() => {});
+}, 250);
 users = loadUsers();
 modsChatHistory = loadModsChat();
 loadMulticamSettings();
@@ -1757,6 +1979,11 @@ async function syncDataFromDatabase() {
     } else {
       await saveToDb('music', musicData);
     }
+
+    // Extraer automáticamente portadas embebidas de cualquier MP3 que aún no tenga coverUrl asignada
+    setTimeout(() => {
+      backfillMissingTrackCovers().catch(() => {});
+    }, 300);
 
     if (changed) {
       console.log('🔄 Estado sincronizado con éxito desde PostgreSQL');
@@ -2347,9 +2574,19 @@ app.post('/api/music/upload-file', requireAuth, express.raw({ type: '*/*', limit
 
     await saveUploadedFileToDb(cleanName, mimeType, rawBuffer.toString('base64'));
 
+    // Si es un archivo de audio, intentar extraer automáticamente la portada embebida del MP3/M4A en el servidor
+    let extractedCoverUrl = '';
+    if (prefix === 'music') {
+      const extractedImg = extractEmbeddedCoverFromAudioBuffer(rawBuffer);
+      if (extractedImg) {
+        extractedCoverUrl = await saveExtractedCoverToUploads(extractedImg);
+      }
+    }
+
     res.json({
       success: true,
       url: `/uploads/${cleanName}`,
+      extractedCoverUrl,
       filename: rawFilename,
       size: rawBuffer.length
     });
@@ -2875,7 +3112,6 @@ io.on('connection', async (socket) => {
   // ============================================================
   function triggerMusicTrackPlayback(track, options = {}) {
     if (!track) return;
-    const isNewTrack = !liveState.music.currentTrackId || liveState.music.currentTrackId !== track.id || options.forceRestart;
     if (liveState.music.currentTrackId && liveState.music.currentTrackId !== track.id && !options.fromPrevHistory) {
       musicPlayHistory.push(liveState.music.currentTrackId);
       if (musicPlayHistory.length > 50) musicPlayHistory.shift();
@@ -2887,11 +3123,13 @@ io.on('connection', async (socket) => {
     const offsetSec = (typeof options.offsetSec === 'number' && options.offsetSec >= 0) ? options.offsetSec : 0;
     liveState.music.pausedAtOffset = offsetSec;
     liveState.music.startedAt = Date.now() - Math.round(offsetSec * 1000);
+    liveState.music.lastPlayTriggeredAt = Date.now();
     liveState.music.updatedAt = Date.now();
 
+    // Mostrar siempre la notificación cada vez que se le da Play o empieza un nuevo tema (salvo que se indique explícitamente false)
     const shouldNotify = options.triggerNotification !== undefined
       ? !!options.triggerNotification
-      : (isNewTrack && liveState.music.showNotificationOnChange !== false);
+      : (liveState.music.showNotificationOnChange !== false);
 
     if (shouldNotify) {
       liveState.music.notificationVisible = true;
@@ -2904,6 +3142,7 @@ io.on('connection', async (socket) => {
       track: liveState.music.currentTrack,
       offsetSec,
       startedAt: liveState.music.startedAt,
+      playTriggeredAt: liveState.music.lastPlayTriggeredAt,
       volume: liveState.music.volume,
       isMuted: liveState.music.isMuted,
       showNotification: shouldNotify,
@@ -2915,7 +3154,7 @@ io.on('connection', async (socket) => {
         track: liveState.music.currentTrack,
         playlistName: (musicData.playlists.find(p => p.id === liveState.music.activePlaylistId)?.name) || 'Playlist General Stream',
         durationSec: liveState.music.notificationDurationSec,
-        timestamp: Date.now()
+        timestamp: liveState.music.lastPlayTriggeredAt
       });
     }
   }
@@ -2989,8 +3228,25 @@ io.on('connection', async (socket) => {
     return nextTrack;
   }
 
-  socket.on('music-add-track', (data, callback) => {
+  socket.on('music-add-track', async (data, callback) => {
     if (!isAuthorized() || !data || !data.url) return;
+    let finalCoverUrl = String(data.coverUrl || '').trim();
+
+    // Si el cliente no envió coverUrl, verificar si el archivo MP3 subido en disco tiene portada embebida
+    if (!finalCoverUrl && data.url && String(data.url).startsWith('/uploads/')) {
+      try {
+        const audioFilename = path.basename(String(data.url));
+        const localAudioPath = path.join(UPLOADS_DIR, audioFilename);
+        if (fs.existsSync(localAudioPath)) {
+          const audioBuf = fs.readFileSync(localAudioPath);
+          const extractedImg = extractEmbeddedCoverFromAudioBuffer(audioBuf);
+          if (extractedImg) {
+            finalCoverUrl = await saveExtractedCoverToUploads(extractedImg);
+          }
+        }
+      } catch (e) {}
+    }
+
     const newTrack = {
       id: data.id || `track-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       title: String(data.title || 'Canción Sin Título').trim(),
@@ -2998,7 +3254,7 @@ io.on('connection', async (socket) => {
       album: String(data.album || '').trim(),
       duration: Number(data.duration) || 0,
       url: String(data.url).trim(),
-      coverUrl: String(data.coverUrl || '').trim(),
+      coverUrl: finalCoverUrl,
       filename: String(data.filename || '').trim(),
       createdAt: Date.now()
     };
@@ -3248,7 +3504,7 @@ io.on('connection', async (socket) => {
       offsetSec,
       triggerNotification: data.triggerNotification !== undefined
         ? !!data.triggerNotification
-        : (!isResumingSame && liveState.music.showNotificationOnChange !== false)
+        : (liveState.music.showNotificationOnChange !== false)
     });
 
     if (typeof cb === 'function') cb({ success: true, music: liveState.music });

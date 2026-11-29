@@ -2063,7 +2063,7 @@ let currentObsMusicState = {
   notificationDurationSec: 8
 };
 let musicHudHideTimer = null;
-let lastNotifiedTrackIdOnObs = null;
+let lastNotifiedPlayKeyOnObs = null;
 
 function applyObsMusicVolume() {
   if (!obsMusicAudio) return;
@@ -2100,12 +2100,19 @@ function showMusicNowPlayingHud(track, durationSec = 8) {
     obsMusicArtist.textContent = track.artist || 'Artista Desconocido';
   }
 
-  musicNowPlayingHud.classList.add('is-visible');
+  // Reiniciar animación suavemente si ya estaba en pantalla para que se note el cambio de canción o el nuevo Play
+  if (musicNowPlayingHud.classList.contains('is-visible')) {
+    musicNowPlayingHud.classList.remove('is-pop-refresh');
+    void musicNowPlayingHud.offsetWidth;
+    musicNowPlayingHud.classList.add('is-pop-refresh');
+  } else {
+    musicNowPlayingHud.classList.add('is-visible');
+  }
 
   const dur = typeof durationSec === 'number' ? durationSec : 8;
   if (dur > 0) {
     musicHudHideTimer = setTimeout(() => {
-      musicNowPlayingHud.classList.remove('is-visible');
+      musicNowPlayingHud.classList.remove('is-visible', 'is-pop-refresh');
     }, dur * 1000);
   }
 }
@@ -2116,7 +2123,7 @@ function hideMusicNowPlayingHud() {
     musicHudHideTimer = null;
   }
   if (musicNowPlayingHud) {
-    musicNowPlayingHud.classList.remove('is-visible');
+    musicNowPlayingHud.classList.remove('is-visible', 'is-pop-refresh');
   }
 }
 
@@ -2131,7 +2138,9 @@ if (obsMusicAudio) {
 
 socket.on('music-now-playing-notification', (payload) => {
   if (!payload || !payload.track) return;
-  lastNotifiedTrackIdOnObs = payload.track.id || null;
+  if (payload.timestamp) {
+    lastNotifiedPlayKeyOnObs = `${payload.track.id || ''}:${payload.timestamp}`;
+  }
   const dur = typeof payload.durationSec === 'number'
     ? payload.durationSec
     : currentObsMusicState.notificationDurationSec;
@@ -2162,6 +2171,18 @@ socket.on('music-command', (cmd) => {
     obsMusicAudio.play().catch((err) => {
       console.warn('[Overlay Music] Autoplay pendiente de interacción:', err.message);
     });
+
+    // Asegurar que la notificación salga siempre al recibir el comando de Play o cambio de tema
+    if (cmd.showNotification !== false) {
+      const playKey = `${cmd.track.id || ''}:${cmd.playTriggeredAt || ''}`;
+      if (!cmd.playTriggeredAt || lastNotifiedPlayKeyOnObs !== playKey) {
+        lastNotifiedPlayKeyOnObs = playKey;
+        const dur = typeof cmd.notificationDurationSec === 'number'
+          ? cmd.notificationDurationSec
+          : currentObsMusicState.notificationDurationSec;
+        showMusicNowPlayingHud(cmd.track, dur);
+      }
+    }
   } else if (cmd.action === 'pause') {
     currentObsMusicState.isPlaying = false;
     obsMusicAudio.pause();
@@ -2213,8 +2234,9 @@ function updateOverlayMusicFromState(music) {
     if (obsMusicAudio.paused) {
       obsMusicAudio.play().catch(() => {});
     }
-    if (music.showNotificationOnChange !== false && track.id && lastNotifiedTrackIdOnObs !== track.id) {
-      lastNotifiedTrackIdOnObs = track.id;
+    const playKey = `${track.id || ''}:${music.lastPlayTriggeredAt || music.startedAt || ''}`;
+    if (music.showNotificationOnChange !== false && lastNotifiedPlayKeyOnObs !== playKey) {
+      lastNotifiedPlayKeyOnObs = playKey;
       showMusicNowPlayingHud(track, music.notificationDurationSec);
     }
   } else {
