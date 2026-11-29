@@ -2512,6 +2512,16 @@ function updateOverlayMusicFromState(music) {
   applyObsMusicVolume();
 
   const track = music.currentTrack;
+  if (music.notificationVisible === false) {
+    hideMusicNowPlayingHud();
+  } else if (music.notificationVisible === true && track && musicNowPlayingHud && !musicNowPlayingHud.classList.contains('is-visible')) {
+    let remSec = typeof music.notificationDurationSec === 'number' ? music.notificationDurationSec : 8;
+    if (remSec > 0 && typeof music.notificationExpiresAt === 'number') {
+      remSec = Math.max(1, Math.ceil((music.notificationExpiresAt - Date.now()) / 1000));
+    }
+    showMusicNowPlayingHud(track, remSec);
+  }
+
   if (!obsMusicAudio || !track || !track.url) {
     if (!music.isPlaying && obsMusicAudio && !obsMusicAudio.paused) {
       fadeOutAndPauseObsMusic();

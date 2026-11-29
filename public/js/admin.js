@@ -1699,8 +1699,8 @@ btnCopyUrlInside.addEventListener('click', () => {
 // ============================================================
 function switchMainTab(tab, options = {}) {
   const fromUserClick = !!(options && options.fromUserClick);
-  const inactiveBtnClass = 'nav-tab flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-chakra font-bold text-gray-300 hover:text-white hover:bg-cyber-card transition-all cursor-pointer whitespace-nowrap shrink-0';
-  const activeBtnClass = 'nav-tab active flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-chakra font-bold transition-all bg-cyber-green text-black shadow-[0_0_12px_rgba(0,255,102,0.3)] cursor-pointer whitespace-nowrap shrink-0';
+  const inactiveBtnClass = 'nav-tab flex items-center gap-1.5 px-2.5 xl:px-3 py-1.5 rounded-lg text-[11px] xl:text-xs font-chakra font-bold text-gray-300 hover:text-white hover:bg-cyber-card transition-all cursor-pointer whitespace-nowrap shrink-0';
+  const activeBtnClass = 'nav-tab active flex items-center gap-1.5 px-2.5 xl:px-3 py-1.5 rounded-lg text-[11px] xl:text-xs font-chakra font-bold transition-all bg-cyber-green text-black shadow-[0_0_12px_rgba(0,255,102,0.3)] cursor-pointer whitespace-nowrap shrink-0';
 
   // Ocultar todos los paneles
   if (tabPanelMain) tabPanelMain.classList.add('hidden');
@@ -2676,12 +2676,12 @@ function updateMasterMuteUI(isMuted) {
   // Botón superior en Header
   if (btnMasterMute) {
     if (currentMasterMuted) {
-      btnMasterMute.className = 'flex items-center justify-center gap-2 px-3.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 border border-red-400 text-white text-xs font-chakra font-extrabold uppercase tracking-wide transition-all shadow-[0_0_18px_rgba(239,68,68,0.65)] animate-pulse';
-      if (textMasterMute) textMasterMute.textContent = 'OBS MUTEADO (ACTIVAR)';
+      btnMasterMute.className = 'flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 border border-red-400 text-white text-[11px] font-chakra font-extrabold uppercase tracking-wide transition-all shadow-[0_0_18px_rgba(239,68,68,0.65)] animate-pulse shrink-0 whitespace-nowrap cursor-pointer';
+      if (textMasterMute) textMasterMute.textContent = 'OBS MUTEADO';
       if (iconMasterMute) iconMasterMute.setAttribute('data-lucide', 'volume-x');
     } else {
-      btnMasterMute.className = 'flex items-center justify-center gap-2 px-3.5 py-1.5 rounded-lg bg-cyber-card border border-cyber-green/50 hover:border-cyber-green text-cyber-green text-xs font-chakra font-bold uppercase tracking-wide transition-all shadow-[0_0_12px_rgba(0,255,102,0.15)]';
-      if (textMasterMute) textMasterMute.textContent = 'MUTEAR TODO EN OBS';
+      btnMasterMute.className = 'flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-cyber-card border border-cyber-green/50 hover:border-cyber-green text-cyber-green text-[11px] font-chakra font-bold uppercase tracking-wide transition-all shadow-[0_0_12px_rgba(0,255,102,0.15)] shrink-0 whitespace-nowrap cursor-pointer';
+      if (textMasterMute) textMasterMute.textContent = 'MUTEAR OBS';
       if (iconMasterMute) iconMasterMute.setAttribute('data-lucide', 'volume-2');
     }
   }
@@ -5079,6 +5079,14 @@ const btnSubmitMusicUpload = document.getElementById('btn-submit-music-upload');
 const musicHudPreviewCover = document.getElementById('music-hud-preview-cover');
 const musicHudPreviewTitle = document.getElementById('music-hud-preview-title');
 const musicHudPreviewArtist = document.getElementById('music-hud-preview-artist');
+const musicHudPreviewStatusBadge = document.getElementById('music-hud-preview-status-badge');
+const musicHudPreviewBox = document.getElementById('music-hud-preview-box');
+
+const musicHudStreamStatusPill = document.getElementById('music-hud-stream-status-pill');
+const musicHudStreamStatusDot = document.getElementById('music-hud-stream-status-dot');
+const musicHudStreamStatusText = document.getElementById('music-hud-stream-status-text');
+const textMusicTriggerHud = document.getElementById('text-music-trigger-hud');
+const textMusicHideHud = document.getElementById('text-music-hide-hud');
 
 // Elementos del Convertidor YouTube a MP3
 const inputMusicYoutubeUrl = document.getElementById('input-music-youtube-url');
@@ -6343,11 +6351,93 @@ if (selectMusicNotifyDuration) {
   });
 }
 
+function renderMusicHudActiveStatus(music) {
+  const m = music || (currentLiveState && currentLiveState.music) || {};
+  let isHudVisible = !!m.notificationVisible;
+  let remainingSec = null;
+
+  if (isHudVisible && typeof m.notificationExpiresAt === 'number' && m.notificationExpiresAt > 0) {
+    const diffMs = m.notificationExpiresAt - Date.now();
+    if (diffMs <= 0) {
+      isHudVisible = false;
+      m.notificationVisible = false;
+    } else {
+      remainingSec = Math.ceil(diffMs / 1000);
+    }
+  }
+
+  // 1. Indicador superior de estado del HUD en el stream
+  if (musicHudStreamStatusPill && musicHudStreamStatusDot && musicHudStreamStatusText) {
+    if (isHudVisible) {
+      musicHudStreamStatusPill.className = 'px-2.5 py-2 rounded-xl bg-cyber-green/15 border border-cyber-green text-cyber-green text-[10px] font-mono font-extrabold uppercase flex items-center gap-1.5 shadow-[0_0_12px_rgba(0,255,102,0.25)] whitespace-nowrap shrink-0';
+      musicHudStreamStatusDot.className = 'w-2 h-2 rounded-full bg-cyber-green animate-ping shrink-0';
+      musicHudStreamStatusText.textContent = remainingSec !== null
+        ? `HUD: VISIBLE (${remainingSec}s)`
+        : 'HUD: VISIBLE (FIJO)';
+    } else {
+      musicHudStreamStatusPill.className = 'px-2.5 py-2 rounded-xl bg-red-500/15 border border-red-500/40 text-red-300 text-[10px] font-mono font-extrabold uppercase flex items-center gap-1.5 whitespace-nowrap shrink-0';
+      musicHudStreamStatusDot.className = 'w-2 h-2 rounded-full bg-red-400 shrink-0';
+      musicHudStreamStatusText.textContent = 'HUD: OCULTO';
+    }
+  }
+
+  // 2. Botones Mostrar Notificación vs Ocultar HUD (se ilumina el botón que representa el estado activo)
+  if (btnMusicTriggerHud && btnMusicHideHud) {
+    if (isHudVisible) {
+      btnMusicTriggerHud.className = 'px-3 py-2 rounded-xl bg-cyber-green text-black border-2 border-cyber-green font-chakra font-extrabold text-xs uppercase hover:bg-emerald-400 transition-all flex items-center justify-center gap-1.5 shadow-[0_0_18px_rgba(0,255,102,0.5)] cursor-pointer whitespace-nowrap shrink-0';
+      if (textMusicTriggerHud) {
+        textMusicTriggerHud.textContent = remainingSec !== null
+          ? `🟢 HUD ACTIVO (${remainingSec}s)`
+          : '🟢 HUD ACTIVO EN STREAM';
+      }
+      btnMusicHideHud.className = 'px-3 py-2 rounded-xl bg-cyber-card border border-red-500/50 hover:border-red-400 hover:bg-red-600/20 text-red-300 hover:text-white font-chakra font-bold text-xs uppercase transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0';
+      if (textMusicHideHud) {
+        textMusicHideHud.textContent = 'OCULTAR HUD';
+      }
+    } else {
+      btnMusicTriggerHud.className = 'px-3 py-2 rounded-xl bg-cyber-card border border-cyber-green/50 hover:border-cyber-green hover:bg-cyber-green/15 text-cyber-green font-chakra font-extrabold text-xs uppercase transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0';
+      if (textMusicTriggerHud) {
+        textMusicTriggerHud.textContent = 'MOSTRAR HUD EN STREAM';
+      }
+      btnMusicHideHud.className = 'px-3 py-2 rounded-xl bg-red-600 text-white border-2 border-red-400 font-chakra font-extrabold text-xs uppercase hover:bg-red-500 transition-all flex items-center justify-center gap-1.5 shadow-[0_0_18px_rgba(239,68,68,0.45)] cursor-pointer whitespace-nowrap shrink-0';
+      if (textMusicHideHud) {
+        textMusicHideHud.textContent = '🔴 HUD OCULTO (ACTIVO)';
+      }
+    }
+  }
+
+  // 3. Badge y recuadro de la Tarjeta de Vista Previa del HUD
+  if (musicHudPreviewStatusBadge) {
+    if (isHudVisible) {
+      musicHudPreviewStatusBadge.className = 'px-2 py-0.5 rounded bg-cyber-green/20 text-cyber-green border border-cyber-green/50 text-[10px] font-mono font-extrabold uppercase shrink-0 shadow-[0_0_10px_rgba(0,255,102,0.25)]';
+      musicHudPreviewStatusBadge.textContent = remainingSec !== null
+        ? `🟢 VISIBLE EN STREAM (${remainingSec}s)`
+        : '🟢 VISIBLE EN STREAM (FIJO)';
+    } else {
+      musicHudPreviewStatusBadge.className = 'px-2 py-0.5 rounded bg-red-500/20 text-red-300 border border-red-500/40 text-[10px] font-mono font-extrabold uppercase shrink-0';
+      musicHudPreviewStatusBadge.textContent = '🔴 OCULTO EN STREAM';
+    }
+  }
+  if (musicHudPreviewBox) {
+    if (isHudVisible) {
+      musicHudPreviewBox.className = 'bg-[#060b10] border-2 border-cyber-green rounded-2xl p-3.5 flex items-center gap-3.5 shadow-[0_0_25px_rgba(0,255,102,0.22)] transition-all relative overflow-hidden opacity-100';
+    } else {
+      musicHudPreviewBox.className = 'bg-[#060b10] border border-cyber-border rounded-2xl p-3.5 flex items-center gap-3.5 transition-all relative overflow-hidden opacity-60';
+    }
+  }
+}
+
 if (btnMusicTriggerHud) {
   btnMusicTriggerHud.addEventListener('click', () => {
     socket.emit('music-show-notification', {}, (res) => {
       if (res && res.success) {
-        showToast('🎵 Notificación de canción enviada al stream (/overlay)');
+        if (currentLiveState.music && res.music) {
+          currentLiveState.music = { ...currentLiveState.music, ...res.music };
+        } else if (currentLiveState.music) {
+          currentLiveState.music.notificationVisible = true;
+        }
+        renderMusicHudActiveStatus(currentLiveState.music);
+        showToast('🎵 Notificación de canción VISIBLE en el stream (/overlay)');
       } else {
         showToast('⚠️ Selecciona o sube una canción primero', 'error');
       }
@@ -6357,8 +6447,17 @@ if (btnMusicTriggerHud) {
 
 if (btnMusicHideHud) {
   btnMusicHideHud.addEventListener('click', () => {
-    socket.emit('music-hide-notification', {}, () => {
-      showToast('👁️‍🗨️ Notificación de canción ocultada en OBS');
+    if (currentLiveState.music) {
+      currentLiveState.music.notificationVisible = false;
+      currentLiveState.music.notificationExpiresAt = null;
+      renderMusicHudActiveStatus(currentLiveState.music);
+    }
+    socket.emit('music-hide-notification', {}, (res) => {
+      if (currentLiveState.music && res && res.music) {
+        currentLiveState.music = { ...currentLiveState.music, ...res.music };
+      }
+      renderMusicHudActiveStatus(currentLiveState.music);
+      showToast('🔴 HUD de canción OCULTO en el stream (/overlay)');
     });
   });
 }
@@ -6428,10 +6527,13 @@ if (adminMusicAudio) {
   });
 }
 
-// Reloj 100% silencioso para actualizar barra de progreso en el Panel sin emitir ningún sonido
+// Reloj 100% silencioso para actualizar barra de progreso y estado del HUD en el Panel sin emitir ningún sonido
 setInterval(() => {
-  if (isUserSeekingMusic) return;
   const m = currentLiveState && currentLiveState.music;
+  if (m) {
+    renderMusicHudActiveStatus(m);
+  }
+  if (isUserSeekingMusic) return;
   if (!m || (!m.currentTrackId && !m.currentTrack)) return;
 
   const cur = getSilentMusicCurrentTimeSec();
@@ -6475,6 +6577,9 @@ socket.on('music-command', (cmd) => {
       currentLiveState.music.isPlaying = false;
       currentLiveState.music.pausedAtOffset = 0;
       currentLiveState.music.startedAt = null;
+      currentLiveState.music.notificationVisible = false;
+      currentLiveState.music.notificationExpiresAt = null;
+      renderMusicHudActiveStatus(currentLiveState.music);
     }
     if (musicTimeCurrent) musicTimeCurrent.textContent = '00:00';
     if (musicSeekSlider) musicSeekSlider.value = '0';
@@ -6488,6 +6593,8 @@ socket.on('music-command', (cmd) => {
 
 function syncMusicAdminUI(music) {
   if (!music) return;
+
+  renderMusicHudActiveStatus(music);
 
   const isPlaying = !!music.isPlaying;
   const track = music.currentTrack || (musicLibraryData.tracks || []).find(t => t.id === music.currentTrackId) || null;
@@ -6564,11 +6671,11 @@ function syncMusicAdminUI(music) {
   // Botón Play / Pausa
   if (btnMusicPlayPause && iconMusicPlayPause && textMusicPlayPause) {
     if (isPlaying) {
-      btnMusicPlayPause.className = 'px-6 py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-black font-chakra font-extrabold text-xs sm:text-sm uppercase tracking-wider transition-all flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(251,191,36,0.45)] cursor-pointer';
+      btnMusicPlayPause.className = 'px-4 sm:px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-chakra font-extrabold text-xs sm:text-sm uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 shadow-[0_0_20px_rgba(251,191,36,0.45)] cursor-pointer whitespace-nowrap shrink-0';
       iconMusicPlayPause.setAttribute('data-lucide', 'pause');
       textMusicPlayPause.textContent = 'PAUSAR';
     } else {
-      btnMusicPlayPause.className = 'px-6 py-3 rounded-2xl bg-cyber-green hover:bg-emerald-400 text-black font-chakra font-extrabold text-xs sm:text-sm uppercase tracking-wider transition-all flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(0,255,102,0.45)] cursor-pointer';
+      btnMusicPlayPause.className = 'px-4 sm:px-5 py-2.5 rounded-xl bg-cyber-green hover:bg-emerald-400 text-black font-chakra font-extrabold text-xs sm:text-sm uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 shadow-[0_0_20px_rgba(0,255,102,0.45)] cursor-pointer whitespace-nowrap shrink-0';
       iconMusicPlayPause.setAttribute('data-lucide', 'play');
       textMusicPlayPause.textContent = 'REPRODUCIR';
     }
@@ -6577,10 +6684,10 @@ function syncMusicAdminUI(music) {
   // Botón Aleatorio (Shuffle)
   if (btnMusicShuffle && textMusicShuffle) {
     if (music.shuffle) {
-      btnMusicShuffle.className = 'px-2.5 py-2 rounded-xl bg-cyan-400 text-black font-chakra font-extrabold text-xs flex items-center gap-1.5 shadow-[0_0_12px_rgba(6,182,212,0.35)] transition-all cursor-pointer';
+      btnMusicShuffle.className = 'px-2.5 py-2 rounded-xl bg-cyan-400 text-black font-chakra font-extrabold text-xs flex items-center gap-1 shadow-[0_0_12px_rgba(6,182,212,0.35)] transition-all cursor-pointer whitespace-nowrap shrink-0';
       textMusicShuffle.textContent = 'Aleatorio: ON';
     } else {
-      btnMusicShuffle.className = 'px-2.5 py-2 rounded-xl bg-cyber-card border border-cyber-border hover:border-cyan-400 text-gray-300 text-xs font-chakra font-bold flex items-center gap-1.5 transition-all cursor-pointer';
+      btnMusicShuffle.className = 'px-2.5 py-2 rounded-xl bg-cyber-card border border-cyber-border hover:border-cyan-400 text-gray-300 text-xs font-chakra font-bold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap shrink-0';
       textMusicShuffle.textContent = 'Aleatorio: OFF';
     }
   }
@@ -6589,15 +6696,15 @@ function syncMusicAdminUI(music) {
   if (btnMusicLoop && textMusicLoop && iconMusicLoop) {
     const mode = music.loopMode || 'playlist';
     if (mode === 'playlist') {
-      btnMusicLoop.className = 'px-2.5 py-2 rounded-xl bg-cyber-green/15 border border-cyber-green/60 text-cyber-green text-xs font-chakra font-bold flex items-center gap-1.5 transition-all cursor-pointer';
+      btnMusicLoop.className = 'px-2.5 py-2 rounded-xl bg-cyber-green/15 border border-cyber-green/60 text-cyber-green text-xs font-chakra font-bold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap shrink-0';
       iconMusicLoop.setAttribute('data-lucide', 'repeat');
       textMusicLoop.textContent = 'Loop Lista';
     } else if (mode === 'one') {
-      btnMusicLoop.className = 'px-2.5 py-2 rounded-xl bg-amber-400/20 border border-amber-400 text-amber-300 text-xs font-chakra font-extrabold flex items-center gap-1.5 transition-all cursor-pointer';
+      btnMusicLoop.className = 'px-2.5 py-2 rounded-xl bg-amber-400/20 border border-amber-400 text-amber-300 text-xs font-chakra font-extrabold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap shrink-0';
       iconMusicLoop.setAttribute('data-lucide', 'repeat-1');
       textMusicLoop.textContent = 'Repetir 1';
     } else {
-      btnMusicLoop.className = 'px-2.5 py-2 rounded-xl bg-cyber-card border border-cyber-border text-gray-400 text-xs font-chakra font-bold flex items-center gap-1.5 transition-all cursor-pointer';
+      btnMusicLoop.className = 'px-2.5 py-2 rounded-xl bg-cyber-card border border-cyber-border text-gray-400 text-xs font-chakra font-bold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap shrink-0';
       iconMusicLoop.setAttribute('data-lucide', 'repeat');
       textMusicLoop.textContent = 'Loop: OFF';
     }

@@ -1273,6 +1273,32 @@ let musicData = {
   ]
 };
 let musicPlayHistory = [];
+let musicNotificationAutoHideTimer = null;
+
+function setMusicHudVisibilityOnServer(visible, durationSec) {
+  if (musicNotificationAutoHideTimer) {
+    clearTimeout(musicNotificationAutoHideTimer);
+    musicNotificationAutoHideTimer = null;
+  }
+  liveState.music.notificationVisible = !!visible;
+  if (visible) {
+    const dur = typeof durationSec === 'number' ? durationSec : liveState.music.notificationDurationSec;
+    liveState.music.notificationShownAt = Date.now();
+    liveState.music.notificationExpiresAt = (typeof dur === 'number' && dur > 0) ? (Date.now() + dur * 1000) : null;
+    if (typeof dur === 'number' && dur > 0) {
+      musicNotificationAutoHideTimer = setTimeout(() => {
+        musicNotificationAutoHideTimer = null;
+        if (liveState.music.notificationVisible) {
+          liveState.music.notificationVisible = false;
+          liveState.music.notificationExpiresAt = null;
+          io.emit('state-update', liveState);
+        }
+      }, dur * 1000);
+    }
+  } else {
+    liveState.music.notificationExpiresAt = null;
+  }
+}
 
 function ensureMusicStructure(raw) {
   const safe = raw && typeof raw === 'object' ? raw : {};
@@ -3841,7 +3867,7 @@ io.on('connection', async (socket) => {
       : (liveState.music.showNotificationOnChange !== false);
 
     if (shouldNotify) {
-      liveState.music.notificationVisible = true;
+      setMusicHudVisibilityOnServer(true, liveState.music.notificationDurationSec);
     }
 
     saveSettings();
@@ -4245,11 +4271,12 @@ io.on('connection', async (socket) => {
     liveState.music.isPlaying = false;
     liveState.music.pausedAtOffset = 0;
     liveState.music.startedAt = null;
-    liveState.music.notificationVisible = false;
+    setMusicHudVisibilityOnServer(false);
     liveState.music.updatedAt = Date.now();
     saveSettings();
     io.emit('state-update', liveState);
     io.emit('music-command', { action: 'stop' });
+    io.emit('music-hide-now-playing');
     if (typeof cb === 'function') cb({ success: true, music: liveState.music });
   });
 
@@ -4299,10 +4326,12 @@ io.on('connection', async (socket) => {
     } else {
       liveState.music.isPlaying = false;
       liveState.music.pausedAtOffset = 0;
+      setMusicHudVisibilityOnServer(false);
       liveState.music.updatedAt = now;
       saveSettings();
       io.emit('state-update', liveState);
       io.emit('music-command', { action: 'stop' });
+      io.emit('music-hide-now-playing');
     }
   });
 
@@ -4331,6 +4360,9 @@ io.on('connection', async (socket) => {
     }
     if (typeof data.notificationDurationSec === 'number') {
       liveState.music.notificationDurationSec = Math.max(0, Math.min(60, data.notificationDurationSec));
+      if (liveState.music.notificationVisible) {
+        setMusicHudVisibilityOnServer(true, liveState.music.notificationDurationSec);
+      }
     }
     liveState.music.updatedAt = Date.now();
     saveSettings();
@@ -4353,22 +4385,29 @@ io.on('connection', async (socket) => {
       if (typeof cb === 'function') cb({ success: false, error: 'No hay canción seleccionada' });
       return;
     }
-    liveState.music.notificationVisible = true;
+    const dur = typeof data.durationSec === 'number' ? data.durationSec : liveState.music.notificationDurationSec;
+    setMusicHudVisibilityOnServer(true, dur);
+    liveState.music.updatedAt = Date.now();
+    saveSettings();
+    io.emit('state-update', liveState);
     io.emit('music-now-playing-notification', {
       track,
       playlistName: (musicData.playlists.find(p => p.id === liveState.music.activePlaylistId)?.name) || 'Playlist General Stream',
-      durationSec: typeof data.durationSec === 'number' ? data.durationSec : liveState.music.notificationDurationSec,
+      durationSec: dur,
       timestamp: Date.now()
     });
-    if (typeof cb === 'function') cb({ success: true, track });
+    if (typeof cb === 'function') cb({ success: true, track, music: liveState.music });
   });
 
   socket.on('music-hide-notification', (data = {}, callback) => {
     const cb = typeof data === 'function' ? data : callback;
     if (!isAuthorized()) return;
-    liveState.music.notificationVisible = false;
+    setMusicHudVisibilityOnServer(false);
+    liveState.music.updatedAt = Date.now();
+    saveSettings();
+    io.emit('state-update', liveState);
     io.emit('music-hide-now-playing');
-    if (typeof cb === 'function') cb({ success: true });
+    if (typeof cb === 'function') cb({ success: true, music: liveState.music });
   });
 
   // 5.c. Overlay Superior Dinámico BirraVerde (HUD y Marquesina)
