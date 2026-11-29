@@ -2119,64 +2119,25 @@ if (selectTtsStyle) {
   });
 }
 
-// Reproducción local en panel para probar el asistente directamente ("Equipo...")
+// El Panel de Host es 100% silencioso (solo control) para evitar eco con OBS (/overlay)
 function playAdminButlerPreview(text, user) {
-  if (!('speechSynthesis' in window)) return;
-  try {
-    window.speechSynthesis.cancel();
-    if (typeof window.speechSynthesis.resume === 'function') {
-      window.speechSynthesis.resume();
-    }
-
-    const cleanUser = (user || 'alguien').replace(/^@/, '').replace(/_/g, ' ').trim();
-    let cleanText = (text || '')
-      .replace(/https?:\/\/\S+/gi, 'un enlace web')
-      .replace(/([a-zA-ZáéíóúÁÉÍÓÚñÑ])\1{3,}/g, '$1$1')
-      .replace(/([?!.,;:]){2,}/g, '$1')
-      .replace(/\b(jaj+a*|jeje+|kjj+|jaskjsa+|xd+)\b/gi, 'risas')
-      .trim();
-
-    const style = selectTtsStyle ? selectTtsStyle.value : 'equipo';
-    let phrase = `${cleanUser} dice: ${cleanText}`;
-    if (style === 'equipo' || style === 'senor' || style === 'butler') {
-      const equipoPhrases = [
-        `Equipo, ${cleanUser} nos comunica: ${cleanText}`,
-        `Equipo, mensaje de ${cleanUser}: ${cleanText}`,
-        `Equipo, ${cleanUser} comparte lo siguiente: ${cleanText}`,
-        `Equipo, anuncio de ${cleanUser}: ${cleanText}`
-      ];
-      const index = Math.abs(cleanUser.length + cleanText.length) % equipoPhrases.length;
-      phrase = equipoPhrases[index];
-    } else if (style === 'equipo_breve' || style === 'senor_breve') {
-      phrase = `Equipo, mensaje de ${cleanUser}: ${cleanText}`;
-    }
-
-    const utterance = new SpeechSynthesisUtterance(phrase);
-    utterance.lang = 'es-ES';
-    utterance.rate = selectTtsRate ? parseFloat(selectTtsRate.value) : 0.93;
-    utterance.pitch = selectTtsPitch ? parseFloat(selectTtsPitch.value) : 0.82;
-    utterance.volume = 1.0;
-
-    const voices = window.speechSynthesis.getVoices();
-    const chosenName = selectTtsVoice ? selectTtsVoice.value : '';
-    let selectedVoice = voices.find(v => v.name === chosenName || v.voiceURI === chosenName);
-
-    if (!selectedVoice) {
-      const esVoices = voices.filter(v => v.lang && (v.lang.toLowerCase().startsWith('es') || v.lang.toLowerCase().includes('spanish')));
-      selectedVoice = esVoices[0] || voices[0];
-    }
-
-    if (selectedVoice) utterance.voice = selectedVoice;
-
-    window.speechSynthesis.speak(utterance);
-  } catch (err) {
-    console.warn('Error en preview de voz admin:', err);
+  if ('speechSynthesis' in window) {
+    try { window.speechSynthesis.cancel(); } catch (e) {}
   }
 }
 
 if (btnPreviewVoiceSample) {
   btnPreviewVoiceSample.addEventListener('click', () => {
-    playAdminButlerPreview('A su entera disposición para la transmisión de BirraVerde', 'BirraVerde');
+    socket.emit('trigger-chat-announcement', {
+      user: 'BirraVerde',
+      text: 'Prueba de voz en el overlay de OBS',
+      tts: true,
+      ttsStyle: selectTtsStyle ? selectTtsStyle.value : 'equipo',
+      ttsRate: selectTtsRate ? parseFloat(selectTtsRate.value) : 0.93,
+      ttsPitch: selectTtsPitch ? parseFloat(selectTtsPitch.value) : 0.82,
+      ttsVoiceName: selectTtsVoice ? selectTtsVoice.value : ''
+    });
+    showToast('🎙️ Muestra de voz enviada únicamente al Overlay de OBS (Panel sin sonido)');
   });
 }
 
@@ -2204,10 +2165,7 @@ if (btnSendAnnouncement) {
       ttsVoiceName: voiceName
     });
 
-    // Reproducir también muestra audible para el anfitrión en este navegador
-    playAdminButlerPreview(text, user);
-
-    showToast(`📢 Anuncio enviado a pantalla y voz reproducida: ${user}`);
+    showToast(`📢 Anuncio enviado al Overlay de OBS: ${user}`);
   });
 
   if (inputAnnouncementText) {
@@ -2818,61 +2776,12 @@ socket.on('multicam-join-request-tts-start', (payload) => {
   const roomId = payload.roomId || 'main';
   joinRequestAckedPeers.delete(peer.id);
 
-  // Esperar 350ms para ver si una ventana real de OBS (/overlay) tomó la locución;
-  // si no hay OBS abierto, el Panel de Host pronuncia el aviso y al terminar muestra la notificación en Escenas
+  // El Panel de Host no emite voz TTS (solo lo hace /overlay en OBS).
+  // Si OBS no está abierto para acusar recibo en 800ms, completamos silenciosamente para mostrar la notificación visual.
   setTimeout(() => {
     if (joinRequestAckedPeers.has(peer.id)) return;
-
-    if (currentMasterMuted || !('speechSynthesis' in window)) {
-      socket.emit('multicam-join-request-tts-complete', { roomId, peerId: peer.id });
-      return;
-    }
-
-    try {
-      window.speechSynthesis.cancel();
-      if (typeof window.speechSynthesis.resume === 'function') {
-        window.speechSynthesis.resume();
-      }
-
-      const cleanName = (peer.name || 'un invitado').replace(/[_@#]/g, ' ').trim();
-      const phrase = `Equipo, el usuario ${cleanName} está intentando entrar en la sala.`;
-      const utterance = new SpeechSynthesisUtterance(phrase);
-      utterance.lang = 'es-ES';
-      utterance.rate = selectTtsRate ? parseFloat(selectTtsRate.value) : 0.93;
-      utterance.pitch = selectTtsPitch ? parseFloat(selectTtsPitch.value) : 0.82;
-      utterance.volume = 1.0;
-
-      const voices = window.speechSynthesis.getVoices();
-      const chosenName = selectTtsVoice ? selectTtsVoice.value : '';
-      let selectedVoice = voices.find(v => v.name === chosenName || v.voiceURI === chosenName);
-      if (!selectedVoice) {
-        const esVoices = voices.filter(v => v.lang && (v.lang.toLowerCase().startsWith('es') || v.lang.toLowerCase().includes('spanish')));
-        selectedVoice = esVoices[0] || voices[0];
-      }
-      if (selectedVoice) utterance.voice = selectedVoice;
-
-      let completed = false;
-      const done = () => {
-        if (completed) return;
-        completed = true;
-        socket.emit('multicam-join-request-tts-complete', { roomId, peerId: peer.id });
-      };
-
-      const safety = setTimeout(done, 5200);
-      utterance.onend = () => {
-        clearTimeout(safety);
-        done();
-      };
-      utterance.onerror = () => {
-        clearTimeout(safety);
-        done();
-      };
-
-      window.speechSynthesis.speak(utterance);
-    } catch (e) {
-      socket.emit('multicam-join-request-tts-complete', { roomId, peerId: peer.id });
-    }
-  }, 350);
+    socket.emit('multicam-join-request-tts-complete', { roomId, peerId: peer.id });
+  }, 800);
 });
 
 function renderWaitingPeersList(waitingPeers) {
@@ -4090,41 +3999,9 @@ if (btnClearModsChat) {
   });
 }
 
-// Sonido de 1 segundo también en el panel cuando se dispara la alerta de MODS
+// El panel no reproduce sonido de alerta para evitar eco (solo suena en /overlay de OBS)
 function playAdminModAlertOneSecondSound() {
-  try {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const now = ctx.currentTime;
-
-    const freqs = [
-      { f: 880, start: 0, dur: 0.42 },
-      { f: 1174.66, start: 0.14, dur: 0.42 },
-      { f: 1318.51, start: 0.30, dur: 0.65 }
-    ];
-
-    freqs.forEach(({ f, start, dur }) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(f, now + start);
-
-      gain.gain.setValueAtTime(0.001, now + start);
-      gain.gain.exponentialRampToValueAtTime(0.22, now + start + 0.025);
-      gain.gain.exponentialRampToValueAtTime(0.0008, now + start + dur);
-
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-
-      osc.start(now + start);
-      osc.stop(now + start + dur + 0.02);
-    });
-
-    setTimeout(() => {
-      try { ctx.close(); } catch (e) {}
-    }, 1050);
-  } catch (err) {}
+  // Silencioso en el panel de control
 }
 
 function syncModAlertAdminUI(modAlert) {
@@ -5225,11 +5102,11 @@ let musicLibraryData = {
   ]
 };
 
-let isMusicLocalMonitorOn = localStorage.getItem('birraverde_music_local_monitor') !== 'false';
 let isUserSeekingMusic = false;
 let pendingUploadCoverDataUrl = '';
 let pendingEditCoverDataUrl = null;
 let draggedPlaylistTrackIdx = null;
+let silentProbedTrackDuration = 0;
 
 function formatMusicDuration(sec) {
   const s = Math.max(0, Math.floor(Number(sec) || 0));
@@ -5238,38 +5115,34 @@ function formatMusicDuration(sec) {
   return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
 }
 
-function updateLocalMonitorButtonUI() {
-  if (!btnMusicLocalMonitor || !textMusicLocalMonitor) return;
-  if (isMusicLocalMonitorOn) {
-    btnMusicLocalMonitor.className = 'px-3 py-1.5 rounded-lg bg-cyber-green text-black font-chakra font-extrabold text-[11px] uppercase flex items-center gap-1.5 shadow-[0_0_10px_rgba(0,255,102,0.3)] cursor-pointer shrink-0';
-    textMusicLocalMonitor.textContent = 'PANEL: ON';
-  } else {
-    btnMusicLocalMonitor.className = 'px-3 py-1.5 rounded-lg bg-cyber-dark border border-cyber-border text-gray-400 hover:text-white font-chakra font-bold text-[11px] uppercase flex items-center gap-1.5 cursor-pointer shrink-0';
-    textMusicLocalMonitor.textContent = 'PANEL: MUTE';
-  }
-  applyAdminAudioVolume();
-}
-
+// El Panel de Host es 100% silencioso (solo control, cero emisión de audio en el navegador del Host)
 function applyAdminAudioVolume() {
   if (!adminMusicAudio) return;
-  const mState = (currentLiveState && currentLiveState.music) || {};
-  const vol = typeof mState.volume === 'number' ? mState.volume : 75;
-  const isMuted = !!(mState.isMuted || currentMasterMuted || !isMusicLocalMonitorOn);
-  adminMusicAudio.muted = isMuted;
-  adminMusicAudio.volume = isMuted ? 0 : Math.max(0, Math.min(1, vol / 100));
+  adminMusicAudio.muted = true;
+  adminMusicAudio.volume = 0;
+  if (!adminMusicAudio.paused) {
+    try { adminMusicAudio.pause(); } catch (e) {}
+  }
 }
 
-if (btnMusicLocalMonitor) {
-  updateLocalMonitorButtonUI();
-  btnMusicLocalMonitor.addEventListener('click', () => {
-    isMusicLocalMonitorOn = !isMusicLocalMonitorOn;
-    localStorage.setItem('birraverde_music_local_monitor', isMusicLocalMonitorOn ? 'true' : 'false');
-    updateLocalMonitorButtonUI();
-    if (isMusicLocalMonitorOn && currentLiveState.music && currentLiveState.music.isPlaying && adminMusicAudio && adminMusicAudio.paused) {
-      adminMusicAudio.play().catch(() => {});
-    }
-    showToast(isMusicLocalMonitorOn ? '🎧 Monitoreo de música activado en este panel' : '🔇 Música silenciada en tu panel (sigue sonando en OBS)');
-  });
+function getSilentMusicDurationSec() {
+  const m = (currentLiveState && currentLiveState.music) || {};
+  const trackDur = (m.currentTrack && Number(m.currentTrack.duration)) || 0;
+  if (trackDur > 0) return trackDur;
+  if (silentProbedTrackDuration > 0) return silentProbedTrackDuration;
+  if (adminMusicAudio && Number.isFinite(adminMusicAudio.duration) && adminMusicAudio.duration > 0) {
+    return adminMusicAudio.duration;
+  }
+  return 0;
+}
+
+function getSilentMusicCurrentTimeSec() {
+  const m = (currentLiveState && currentLiveState.music) || {};
+  if (!m.currentTrackId && !m.currentTrack) return 0;
+  if (m.isPlaying && typeof m.startedAt === 'number' && m.startedAt > 0) {
+    return Math.max(0, (Date.now() - m.startedAt) / 1000);
+  }
+  return typeof m.pausedAtOffset === 'number' && m.pausedAtOffset >= 0 ? m.pausedAtOffset : 0;
 }
 
 // ============================================================
@@ -6061,7 +5934,7 @@ function renderActivePlaylistTracks() {
     const handlePlayClick = (e) => {
       e.stopPropagation();
       if (isCurrent && isPlaying) {
-        socket.emit('music-pause', { currentTime: adminMusicAudio ? adminMusicAudio.currentTime : 0 });
+        socket.emit('music-pause', { currentTime: getSilentMusicCurrentTimeSec() });
       } else {
         socket.emit('music-play', {
           trackId: track.id,
@@ -6179,12 +6052,12 @@ if (btnMusicPlayPause) {
     const m = (currentLiveState && currentLiveState.music) || {};
     if (m.isPlaying) {
       socket.emit('music-pause', {
-        currentTime: adminMusicAudio ? adminMusicAudio.currentTime : (m.pausedAtOffset || 0)
+        currentTime: getSilentMusicCurrentTimeSec()
       });
     } else {
       socket.emit('music-play', {
         trackId: m.currentTrackId || null,
-        offsetSec: adminMusicAudio && adminMusicAudio.currentTime > 0 ? adminMusicAudio.currentTime : (m.pausedAtOffset || 0),
+        offsetSec: getSilentMusicCurrentTimeSec(),
         triggerNotification: true
       });
     }
@@ -6298,22 +6171,25 @@ if (btnMusicMute) {
   });
 }
 
-if (musicSeekSlider && adminMusicAudio) {
+if (musicSeekSlider) {
   musicSeekSlider.addEventListener('mousedown', () => { isUserSeekingMusic = true; });
   musicSeekSlider.addEventListener('touchstart', () => { isUserSeekingMusic = true; }, { passive: true });
   musicSeekSlider.addEventListener('input', () => {
     isUserSeekingMusic = true;
-    const dur = adminMusicAudio.duration || (currentLiveState.music?.currentTrack?.duration) || 0;
+    const dur = getSilentMusicDurationSec();
     if (dur > 0 && musicTimeCurrent) {
       const targetSec = (parseFloat(musicSeekSlider.value) / 100) * dur;
       musicTimeCurrent.textContent = formatMusicDuration(targetSec);
     }
   });
   musicSeekSlider.addEventListener('change', () => {
-    const dur = adminMusicAudio.duration || (currentLiveState.music?.currentTrack?.duration) || 0;
+    const dur = getSilentMusicDurationSec();
     if (dur > 0) {
       const targetSec = (parseFloat(musicSeekSlider.value) / 100) * dur;
-      adminMusicAudio.currentTime = targetSec;
+      if (currentLiveState.music) {
+        currentLiveState.music.pausedAtOffset = targetSec;
+        currentLiveState.music.startedAt = Date.now() - Math.round(targetSec * 1000);
+      }
       socket.emit('music-seek', { currentTime: targetSec });
     }
     isUserSeekingMusic = false;
@@ -6321,61 +6197,80 @@ if (musicSeekSlider && adminMusicAudio) {
 }
 
 if (adminMusicAudio) {
-  adminMusicAudio.addEventListener('timeupdate', () => {
-    if (isUserSeekingMusic) return;
-    const cur = adminMusicAudio.currentTime || 0;
-    const dur = adminMusicAudio.duration || (currentLiveState.music?.currentTrack?.duration) || 0;
-    if (musicTimeCurrent) musicTimeCurrent.textContent = formatMusicDuration(cur);
-    if (dur > 0) {
-      if (musicTimeTotal) musicTimeTotal.textContent = formatMusicDuration(dur);
-      if (musicSeekSlider) musicSeekSlider.value = String(Math.min(100, (cur / dur) * 100));
-    }
-  });
-
+  adminMusicAudio.muted = true;
+  adminMusicAudio.volume = 0;
   adminMusicAudio.addEventListener('loadedmetadata', () => {
+    adminMusicAudio.muted = true;
+    adminMusicAudio.volume = 0;
     const dur = adminMusicAudio.duration || 0;
-    if (dur > 0 && musicTimeTotal) {
-      musicTimeTotal.textContent = formatMusicDuration(dur);
+    if (Number.isFinite(dur) && dur > 0) {
+      silentProbedTrackDuration = dur;
+      if (musicTimeTotal) {
+        musicTimeTotal.textContent = formatMusicDuration(dur);
+      }
+      const m = currentLiveState.music;
+      if (m && m.currentTrack && !m.currentTrack.duration) {
+        m.currentTrack.duration = Math.round(dur);
+      }
     }
-  });
-
-  adminMusicAudio.addEventListener('ended', () => {
-    const trackId = currentLiveState.music ? currentLiveState.music.currentTrackId : null;
-    socket.emit('music-track-ended', { trackId });
   });
 }
 
-// Comandos directos en tiempo real desde el servidor para mantener sincronizado el audio del panel con OBS
+// Reloj 100% silencioso para actualizar barra de progreso en el Panel sin emitir ningún sonido
+setInterval(() => {
+  if (isUserSeekingMusic) return;
+  const m = currentLiveState && currentLiveState.music;
+  if (!m || (!m.currentTrackId && !m.currentTrack)) return;
+
+  const cur = getSilentMusicCurrentTimeSec();
+  const dur = getSilentMusicDurationSec();
+
+  if (musicTimeCurrent) {
+    musicTimeCurrent.textContent = formatMusicDuration(dur > 0 ? Math.min(cur, dur) : cur);
+  }
+  if (dur > 0) {
+    if (musicTimeTotal) musicTimeTotal.textContent = formatMusicDuration(dur);
+    if (musicSeekSlider) musicSeekSlider.value = String(Math.min(100, (cur / dur) * 100));
+    // Si la canción terminó y OBS no está abierto para reportar el fin, avanzar automáticamente tras 1.2s de margen
+    if (m.isPlaying && cur >= dur + 1.2) {
+      socket.emit('music-track-ended', { trackId: m.currentTrackId });
+    }
+  }
+}, 250);
+
+// Comandos directos en tiempo real desde el servidor (Panel 100% silencioso, solo actualiza reloj y metadatos)
 socket.on('music-command', (cmd) => {
-  if (!cmd || !adminMusicAudio) return;
+  if (!cmd) return;
   applyAdminAudioVolume();
 
-  if (cmd.action === 'play' && cmd.track && cmd.track.url) {
-    const targetSrc = window.location.origin + cmd.track.url;
-    const isSameSrc = adminMusicAudio.src === targetSrc;
-    if (!isSameSrc) {
-      adminMusicAudio.src = cmd.track.url;
+  if (cmd.action === 'play' && cmd.track) {
+    if (currentLiveState.music) {
+      currentLiveState.music.isPlaying = true;
+      currentLiveState.music.currentTrackId = cmd.track.id;
+      currentLiveState.music.currentTrack = cmd.track;
+      currentLiveState.music.pausedAtOffset = typeof cmd.offsetSec === 'number' ? cmd.offsetSec : 0;
+      currentLiveState.music.startedAt = cmd.startedAt || (Date.now() - Math.round((cmd.offsetSec || 0) * 1000));
     }
-    if (typeof cmd.offsetSec === 'number' && Math.abs((adminMusicAudio.currentTime || 0) - cmd.offsetSec) > 1.5) {
-      try {
-        adminMusicAudio.currentTime = cmd.offsetSec;
-      } catch (e) {}
-    }
-    adminMusicAudio.play().catch(() => {});
   } else if (cmd.action === 'pause') {
-    adminMusicAudio.pause();
-    if (typeof cmd.offsetSec === 'number') {
-      try { adminMusicAudio.currentTime = cmd.offsetSec; } catch (e) {}
+    if (currentLiveState.music) {
+      currentLiveState.music.isPlaying = false;
+      if (typeof cmd.offsetSec === 'number') {
+        currentLiveState.music.pausedAtOffset = cmd.offsetSec;
+      }
     }
   } else if (cmd.action === 'stop') {
-    adminMusicAudio.pause();
-    try { adminMusicAudio.currentTime = 0; } catch (e) {}
+    if (currentLiveState.music) {
+      currentLiveState.music.isPlaying = false;
+      currentLiveState.music.pausedAtOffset = 0;
+      currentLiveState.music.startedAt = null;
+    }
     if (musicTimeCurrent) musicTimeCurrent.textContent = '00:00';
     if (musicSeekSlider) musicSeekSlider.value = '0';
   } else if (cmd.action === 'seek' && typeof cmd.offsetSec === 'number') {
-    try { adminMusicAudio.currentTime = cmd.offsetSec; } catch (e) {}
-  } else if (cmd.action === 'volume') {
-    applyAdminAudioVolume();
+    if (currentLiveState.music) {
+      currentLiveState.music.pausedAtOffset = cmd.offsetSec;
+      currentLiveState.music.startedAt = Date.now() - Math.round(cmd.offsetSec * 1000);
+    }
   }
 });
 
@@ -6535,20 +6430,17 @@ function syncMusicAdminUI(music) {
     selectMusicNotifyDuration.value = String(music.notificationDurationSec);
   }
 
-  // Preparar pista en el elemento de audio local si no tiene src cargado
+  // En el panel solo cargamos metadatos (preload="metadata") totalmente en silencio para conocer la duración si hiciera falta, NUNCA reproducimos audio
   if (adminMusicAudio && track && track.url) {
+    adminMusicAudio.muted = true;
+    adminMusicAudio.volume = 0;
+    if (!adminMusicAudio.paused) {
+      try { adminMusicAudio.pause(); } catch (e) {}
+    }
     const fullUrl = window.location.origin + track.url;
     if (adminMusicAudio.src !== fullUrl) {
+      silentProbedTrackDuration = track.duration || 0;
       adminMusicAudio.src = track.url;
-      if (typeof music.pausedAtOffset === 'number' && music.pausedAtOffset > 0) {
-        try { adminMusicAudio.currentTime = music.pausedAtOffset; } catch (e) {}
-      }
-    }
-    applyAdminAudioVolume();
-    if (isPlaying && adminMusicAudio.paused) {
-      adminMusicAudio.play().catch(() => {});
-    } else if (!isPlaying && !adminMusicAudio.paused) {
-      adminMusicAudio.pause();
     }
   }
 

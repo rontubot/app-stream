@@ -1533,11 +1533,11 @@ socket.on('multicam-peers-updated', ({ peers }) => {
       const existing = multicamKnownPeers.get(peer.id);
       multicamKnownPeers.set(peer.id, peer);
 
-      // Actualizar mute específico de stream en audio activo (el Anfitrión NUNCA suena en OBS para evitar eco)
+      // Actualizar mute específico de stream en audio activo (el Anfitrión y los iframes de vista previa NUNCA suenan para evitar eco)
       const audioElem = document.getElementById('audio-' + peer.id);
       if (audioElem) {
         const isHost = !!(peer.isHost || peer.role === 'host');
-        const isMuted = isHost || isMasterMuted || !!multicamSettingsCurrent.audioMutedOverall || !!peer.isStreamMuted;
+        const isMuted = isHost || isMasterMuted || isOverlayEmbeddedPreview || !!multicamSettingsCurrent.audioMutedOverall || !!peer.isStreamMuted;
         audioElem.muted = isMuted;
         audioElem.volume = isMuted ? 0 : 1;
         if (isMuted) {
@@ -2161,18 +2161,8 @@ socket.on('music-command', (cmd) => {
   if (cmd.action === 'play' && cmd.track && cmd.track.url) {
     currentObsMusicState.isPlaying = true;
     currentObsMusicState.currentTrackId = cmd.track.id || null;
-    const fullUrl = window.location.origin + cmd.track.url;
-    if (obsMusicAudio.src !== fullUrl) {
-      obsMusicAudio.src = cmd.track.url;
-    }
-    if (typeof cmd.offsetSec === 'number' && Math.abs((obsMusicAudio.currentTime || 0) - cmd.offsetSec) > 1.5) {
-      try { obsMusicAudio.currentTime = cmd.offsetSec; } catch (e) {}
-    }
-    obsMusicAudio.play().catch((err) => {
-      console.warn('[Overlay Music] Autoplay pendiente de interacción:', err.message);
-    });
 
-    // Asegurar que la notificación salga siempre al recibir el comando de Play o cambio de tema
+    // Mostrar notificación visual siempre (tanto en OBS como en el mini-monitor del panel)
     if (cmd.showNotification !== false) {
       const playKey = `${cmd.track.id || ''}:${cmd.playTriggeredAt || ''}`;
       if (!cmd.playTriggeredAt || lastNotifiedPlayKeyOnObs !== playKey) {
@@ -2183,10 +2173,31 @@ socket.on('music-command', (cmd) => {
         showMusicNowPlayingHud(cmd.track, dur);
       }
     }
+
+    // Si es el iframe de vista previa dentro del Panel de Host, NUNCA reproducir sonido para evitar eco
+    if (isOverlayEmbeddedPreview) {
+      obsMusicAudio.muted = true;
+      obsMusicAudio.volume = 0;
+      if (!obsMusicAudio.paused) {
+        try { obsMusicAudio.pause(); } catch (e) {}
+      }
+      return;
+    }
+
+    const fullUrl = window.location.origin + cmd.track.url;
+    if (obsMusicAudio.src !== fullUrl) {
+      obsMusicAudio.src = cmd.track.url;
+    }
+    if (typeof cmd.offsetSec === 'number' && Math.abs((obsMusicAudio.currentTime || 0) - cmd.offsetSec) > 1.5) {
+      try { obsMusicAudio.currentTime = cmd.offsetSec; } catch (e) {}
+    }
+    obsMusicAudio.play().catch((err) => {
+      console.warn('[Overlay Music] Autoplay pendiente de interacción:', err.message);
+    });
   } else if (cmd.action === 'pause') {
     currentObsMusicState.isPlaying = false;
     obsMusicAudio.pause();
-    if (typeof cmd.offsetSec === 'number') {
+    if (!isOverlayEmbeddedPreview && typeof cmd.offsetSec === 'number') {
       try { obsMusicAudio.currentTime = cmd.offsetSec; } catch (e) {}
     }
   } else if (cmd.action === 'stop') {
@@ -2195,7 +2206,9 @@ socket.on('music-command', (cmd) => {
     try { obsMusicAudio.currentTime = 0; } catch (e) {}
     hideMusicNowPlayingHud();
   } else if (cmd.action === 'seek' && typeof cmd.offsetSec === 'number') {
-    try { obsMusicAudio.currentTime = cmd.offsetSec; } catch (e) {}
+    if (!isOverlayEmbeddedPreview) {
+      try { obsMusicAudio.currentTime = cmd.offsetSec; } catch (e) {}
+    }
   } else if (cmd.action === 'volume') {
     applyObsMusicVolume();
   }
@@ -2217,13 +2230,29 @@ function updateOverlayMusicFromState(music) {
     return;
   }
 
-  const fullUrl = window.location.origin + track.url;
-  const isNewTrackSrc = obsMusicAudio.src !== fullUrl;
-  if (isNewTrackSrc) {
-    obsMusicAudio.src = track.url;
-  }
-
   if (music.isPlaying) {
+    const playKey = `${track.id || ''}:${music.lastPlayTriggeredAt || music.startedAt || ''}`;
+    if (music.showNotificationOnChange !== false && lastNotifiedPlayKeyOnObs !== playKey) {
+      lastNotifiedPlayKeyOnObs = playKey;
+      showMusicNowPlayingHud(track, music.notificationDurationSec);
+    }
+
+    // Si es el iframe de vista previa incrustado en el Panel de Host, NUNCA reproducir audio
+    if (isOverlayEmbeddedPreview) {
+      obsMusicAudio.muted = true;
+      obsMusicAudio.volume = 0;
+      if (!obsMusicAudio.paused) {
+        try { obsMusicAudio.pause(); } catch (e) {}
+      }
+      return;
+    }
+
+    const fullUrl = window.location.origin + track.url;
+    const isNewTrackSrc = obsMusicAudio.src !== fullUrl;
+    if (isNewTrackSrc) {
+      obsMusicAudio.src = track.url;
+    }
+
     let targetOffset = typeof music.pausedAtOffset === 'number' ? music.pausedAtOffset : 0;
     if (typeof music.startedAt === 'number' && music.startedAt > 0) {
       targetOffset = Math.max(0, (Date.now() - music.startedAt) / 1000);
@@ -2233,11 +2262,6 @@ function updateOverlayMusicFromState(music) {
     }
     if (obsMusicAudio.paused) {
       obsMusicAudio.play().catch(() => {});
-    }
-    const playKey = `${track.id || ''}:${music.lastPlayTriggeredAt || music.startedAt || ''}`;
-    if (music.showNotificationOnChange !== false && lastNotifiedPlayKeyOnObs !== playKey) {
-      lastNotifiedPlayKeyOnObs = playKey;
-      showMusicNowPlayingHud(track, music.notificationDurationSec);
     }
   } else {
     if (!obsMusicAudio.paused) {

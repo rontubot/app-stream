@@ -223,7 +223,7 @@
         const audioElem = document.getElementById('audio-' + peer.id);
         if (audioElem) {
           const isHost = !!(peer.isHost || peer.role === 'host');
-          const isMuted = isHost || isMasterMuted || !!currentSettings.audioMutedOverall || !!peer.isStreamMuted;
+          const isMuted = isHost || isMasterMuted || isMulticamEmbeddedPreview || !!currentSettings.audioMutedOverall || !!peer.isStreamMuted;
           audioElem.muted = isMuted;
           audioElem.volume = isMuted ? 0 : 1;
           if (isMuted) {

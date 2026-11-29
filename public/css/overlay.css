@@ -3300,21 +3300,23 @@ body.quiz-hud-active .slot-wrapper {
 }
 
 /* ============================================================
-   HUD DE NOTIFICACIÓN DE MÚSICA "SONANDO AHORA" EN STREAM (OBS)
+   HUD DE NOTIFICACIÓN DE MÚSICA "SONANDO AHORA" EN STREAM (OBS - ESQUINA INFERIOR IZQUIERDA)
    ============================================================ */
 .music-now-playing-hud {
   position: fixed;
-  top: 98px;
-  left: 42px;
+  bottom: 34px;
+  left: 38px;
+  top: auto;
   z-index: 100050;
   pointer-events: none;
   opacity: 0;
   visibility: hidden;
-  transform: translate3d(-55px, 0, 0) scale(0.92);
+  transform-origin: bottom left;
+  transform: translate3d(-45px, 28px, 0) scale(0.92);
   transition:
-    opacity 0.42s cubic-bezier(0.16, 1, 0.3, 1),
-    transform 0.42s cubic-bezier(0.16, 1, 0.3, 1),
-    visibility 0.42s ease;
+    opacity 0.44s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.44s cubic-bezier(0.16, 1, 0.3, 1),
+    visibility 0.44s ease;
 }
 
 .music-now-playing-hud.is-visible {
