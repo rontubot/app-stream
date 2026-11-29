@@ -2635,6 +2635,582 @@ app.post('/api/music/upload', requireAuth, async (req, res) => {
   }
 });
 
+// ============================================================
+// CONVERTIDOR Y DESCARGADOR DE YOUTUBE A MP3 / AUDIO PARA STREAM
+// ============================================================
+function extractYouTubeVideoId(rawUrl) {
+  const str = String(rawUrl || '').trim();
+  if (!str) return null;
+  if (/^[a-zA-Z0-9_-]{11}$/.test(str)) return str;
+
+  try {
+    const parsed = new URL(str.startsWith('http') ? str : `https://${str}`);
+    const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
+    if (host === 'youtu.be') {
+      const id = parsed.pathname.split('/').filter(Boolean)[0];
+      if (id && /^[a-zA-Z0-9_-]{11}$/.test(id)) return id;
+    }
+    if (host.endsWith('youtube.com') || host.endsWith('youtube-nocookie.com')) {
+      const vParam = parsed.searchParams.get('v');
+      if (vParam && /^[a-zA-Z0-9_-]{11}$/.test(vParam)) return vParam;
+      const parts = parsed.pathname.split('/').filter(Boolean);
+      if ((parts[0] === 'shorts' || parts[0] === 'embed' || parts[0] === 'live' || parts[0] === 'v') && parts[1]) {
+        if (/^[a-zA-Z0-9_-]{11}$/.test(parts[1])) return parts[1];
+      }
+    }
+  } catch (e) {}
+
+  const match = str.match(/(?:v=|youtu\.be\/|\/embed\/|\/shorts\/|\/v\/)([a-zA-Z0-9_-]{11})/);
+  return match ? match[1] : null;
+}
+
+function parseCleanYouTubeTitleAndArtist(rawTitle, rawChannel) {
+  let channel = String(rawChannel || 'YouTube Music').trim()
+    .replace(/\s*-\s*Topic$/i, '')
+    .replace(/VEVO$/i, '')
+    .trim();
+
+  let cleanedTitle = String(rawTitle || 'Canción de YouTube').trim()
+    .replace(/\s*[\(\[]\s*(?:official\s*(?:music\s*)?(?:video|audio|lyric\s*video|visualizer)|video\s*oficial|audio\s*oficial|letra|lyrics?|hd|4k|hq|remastered|mv|m\/v)\s*[\)\]]/gi, '')
+    .replace(/\s*\|\s*(?:official\s*video|video\s*oficial).*$/i, '')
+    .trim();
+
+  let artist = channel || 'Artista Desconocido';
+  let title = cleanedTitle || 'Canción de YouTube';
+
+  const dashParts = cleanedTitle.split(/\s+[-–—]\s+/);
+  if (dashParts.length >= 2 && dashParts[0].length >= 2 && dashParts[1].length >= 2) {
+    artist = dashParts[0].trim();
+    title = dashParts.slice(1).join(' - ').trim();
+  }
+
+  return {
+    title: title || String(rawTitle || 'Canción de YouTube').trim(),
+    artist: artist || 'Artista Desconocido'
+  };
+}
+
+async function fetchYouTubeVideoMetadata(videoId) {
+  const fallback = {
+    videoId,
+    title: `YouTube Track (${videoId})`,
+    artist: 'YouTube Music',
+    rawTitle: '',
+    rawAuthor: '',
+    duration: 0,
+    thumbnailUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`
+  };
+
+  try {
+    const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`)}&format=json`;
+    const res = await fetch(oembedUrl, {
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
+      signal: AbortSignal.timeout(7000)
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.title) {
+        const parsed = parseCleanYouTubeTitleAndArtist(data.title, data.author_name);
+        fallback.rawTitle = data.title;
+        fallback.rawAuthor = data.author_name || '';
+        fallback.title = parsed.title;
+        fallback.artist = parsed.artist;
+        if (data.thumbnail_url) fallback.thumbnailUrl = data.thumbnail_url;
+      }
+    }
+  } catch (e) {}
+
+  return fallback;
+}
+
+async function downloadYouTubeThumbnailToUploads(videoId) {
+  const thumbCandidates = [
+    `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+    `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`
+  ];
+
+  for (const thumbUrl of thumbCandidates) {
+    try {
+      const res = await fetch(thumbUrl, {
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+        signal: AbortSignal.timeout(8000)
+      });
+      if (!res.ok) continue;
+      const arrBuf = await res.arrayBuffer();
+      const buf = Buffer.from(arrBuf);
+      if (buf.length < 1000) continue;
+
+      const cleanName = `cover-yt-${videoId}-${Date.now()}.jpg`;
+      fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+      fs.writeFileSync(path.join(UPLOADS_DIR, cleanName), buf);
+      await saveUploadedFileToDb(cleanName, 'image/jpeg', buf.toString('base64'));
+      return `/uploads/${cleanName}`;
+    } catch (e) {}
+  }
+  return '';
+}
+
+// Motor 1: Extracción directa desde YouTube Innertube (ANDROID_VR / IOS / ANDROID_TESTSUITE) con descarga por bloques Range
+async function tryDownloadViaYouTubeInnertube(videoId) {
+  const clients = [
+    {
+      name: 'ANDROID_VR',
+      context: {
+        client: {
+          clientName: 'ANDROID_VR',
+          clientVersion: '1.60.19',
+          deviceMake: 'Oculus',
+          deviceModel: 'Quest 3',
+          androidSdkVersion: 32,
+          osName: 'Android',
+          osVersion: '12L',
+          hl: 'es',
+          gl: 'US'
+        }
+      },
+      userAgent: 'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip',
+      clientId: '28'
+    },
+    {
+      name: 'IOS',
+      context: {
+        client: {
+          clientName: 'IOS',
+          clientVersion: '19.45.4',
+          deviceMake: 'Apple',
+          deviceModel: 'iPhone16,2',
+          osName: 'iPhone',
+          osVersion: '18.1.0.22B83',
+          hl: 'es',
+          gl: 'US'
+        }
+      },
+      userAgent: 'com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)',
+      clientId: '5'
+    }
+  ];
+
+  for (const clientCfg of clients) {
+    try {
+      const playerRes = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': clientCfg.userAgent,
+          'X-YouTube-Client-Name': clientCfg.clientId,
+          'X-YouTube-Client-Version': clientCfg.context.client.clientVersion,
+          'Origin': 'https://www.youtube.com'
+        },
+        body: JSON.stringify({
+          videoId,
+          context: clientCfg.context,
+          contentCheckOk: true,
+          racyCheckOk: true
+        }),
+        signal: AbortSignal.timeout(12000)
+      });
+
+      if (!playerRes.ok) continue;
+      const data = await playerRes.json();
+      if (!data || data.playabilityStatus?.status !== 'OK') continue;
+
+      const durationSec = Number(data.videoDetails?.lengthSeconds) || 0;
+      const rawTitle = data.videoDetails?.title || '';
+      const rawAuthor = data.videoDetails?.author || '';
+
+      const adaptive = Array.isArray(data.streamingData?.adaptiveFormats)
+        ? data.streamingData.adaptiveFormats
+        : [];
+      const formats = Array.isArray(data.streamingData?.formats)
+        ? data.streamingData.formats
+        : [];
+
+      const allAudioFormats = [...adaptive, ...formats].filter(f => f && f.url && typeof f.mimeType === 'string' && f.mimeType.startsWith('audio/'));
+      if (allAudioFormats.length === 0) continue;
+
+      // Priorizar audio/mp4 (itag 140 - m4a/aac universal en todos los navegadores y OBS) y luego audio/webm (itag 251)
+      allAudioFormats.sort((a, b) => {
+        const aIsMp4 = a.mimeType.includes('mp4') ? 1 : 0;
+        const bIsMp4 = b.mimeType.includes('mp4') ? 1 : 0;
+        if (aIsMp4 !== bIsMp4) return bIsMp4 - aIsMp4;
+        return (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0);
+      });
+
+      const chosen = allAudioFormats[0];
+      const totalBytes = Number(chosen.contentLength) || 0;
+      const isMp4 = chosen.mimeType.includes('mp4');
+      const ext = isMp4 ? '.m4a' : '.webm';
+      const mimeType = isMp4 ? 'audio/mp4' : 'audio/webm';
+
+      // Descargar por bloques Range de 2MB para máxima velocidad sin throttling de YouTube
+      const chunks = [];
+      let downloaded = 0;
+
+      if (totalBytes > 0 && totalBytes < 65 * 1024 * 1024) {
+        const chunkSize = 2 * 1024 * 1024;
+        while (downloaded < totalBytes) {
+          const end = Math.min(downloaded + chunkSize - 1, totalBytes - 1);
+          const rangeUrl = chosen.url.includes('range=')
+            ? chosen.url
+            : `${chosen.url}&range=${downloaded}-${end}`;
+          const chunkRes = await fetch(rangeUrl, {
+            headers: { 'User-Agent': clientCfg.userAgent },
+            signal: AbortSignal.timeout(20000)
+          });
+          if (!chunkRes.ok) throw new Error(`HTTP ${chunkRes.status} en bloque de audio`);
+          const buf = Buffer.from(await chunkRes.arrayBuffer());
+          if (buf.length === 0) break;
+          chunks.push(buf);
+          downloaded += buf.length;
+        }
+      } else {
+        const directRes = await fetch(chosen.url, {
+          headers: { 'User-Agent': clientCfg.userAgent },
+          signal: AbortSignal.timeout(45000)
+        });
+        if (!directRes.ok) continue;
+        chunks.push(Buffer.from(await directRes.arrayBuffer()));
+      }
+
+      const fullBuffer = Buffer.concat(chunks);
+      if (fullBuffer.length > 15000) {
+        return {
+          buffer: fullBuffer,
+          ext,
+          mimeType,
+          duration: durationSec,
+          rawTitle,
+          rawAuthor,
+          engine: `innertube-${clientCfg.name}`
+        };
+      }
+    } catch (err) {
+      console.warn(`[YouTube MP3] Innertube (${clientCfg.name}) falló:`, err.message);
+    }
+  }
+  return null;
+}
+
+// Motor 2A: Convertidor Cloud MP3 (Oceansaver / Loader.to API - ideal para servidores en la nube como Railway)
+async function tryDownloadViaOceanSaverMp3(videoId) {
+  try {
+    const ytUrl = `https://www.youtube.com/watch?v=${videoId}`;
+    const initUrl = `https://p.oceansaver.in/ajax/download.php?format=mp3&url=${encodeURIComponent(ytUrl)}&api=dfcb6d76f2f6a9894gjkege8a4ab232222`;
+    const initRes = await fetch(initUrl, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        'Referer': 'https://loader.to/'
+      },
+      signal: AbortSignal.timeout(12000)
+    });
+    if (!initRes.ok) return null;
+    const initData = await initRes.json();
+    if (!initData || !initData.success || !initData.id) return null;
+
+    const jobId = initData.id;
+    let downloadUrl = '';
+
+    for (let attempt = 0; attempt < 22; attempt++) {
+      await new Promise(r => setTimeout(r, 1400));
+      const progRes = await fetch(`https://p.oceansaver.in/ajax/progress.php?id=${encodeURIComponent(jobId)}`, {
+        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
+        signal: AbortSignal.timeout(10000)
+      });
+      if (!progRes.ok) continue;
+      const progData = await progRes.json();
+      if (progData && progData.success === 1 && progData.download_url) {
+        downloadUrl = progData.download_url;
+        break;
+      }
+      if (progData && progData.text && /error|fail/i.test(progData.text)) {
+        break;
+      }
+    }
+
+    if (!downloadUrl) return null;
+
+    const fileRes = await fetch(downloadUrl, {
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
+      signal: AbortSignal.timeout(45000)
+    });
+    if (!fileRes.ok) return null;
+    const buf = Buffer.from(await fileRes.arrayBuffer());
+    if (buf.length > 15000) {
+      return {
+        buffer: buf,
+        ext: '.mp3',
+        mimeType: 'audio/mpeg',
+        duration: 0,
+        rawTitle: initData.title || '',
+        rawAuthor: '',
+        engine: 'oceansaver-mp3'
+      };
+    }
+  } catch (err) {
+    console.warn('[YouTube MP3] OceanSaver falló:', err.message);
+  }
+  return null;
+}
+
+// Motor 2B: Convertidor Cloud MP3 FabDL API
+async function tryDownloadViaFabDlMp3(videoId) {
+  try {
+    const ytUrl = `https://www.youtube.com/watch?v=${videoId}`;
+    const getRes = await fetch(`https://api.fabdl.com/youtube/get?url=${encodeURIComponent(ytUrl)}`, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+        'Accept': 'application/json'
+      },
+      signal: AbortSignal.timeout(10000)
+    });
+    if (!getRes.ok) return null;
+    const getJson = await getRes.json();
+    const resObj = getJson && getJson.result;
+    if (!resObj || !resObj.id || !resObj.gid) return null;
+
+    const taskRes = await fetch(`https://api.fabdl.com/youtube/mp3-convert-task/${encodeURIComponent(resObj.gid)}/${encodeURIComponent(resObj.id)}`, {
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
+      signal: AbortSignal.timeout(15000)
+    });
+    if (!taskRes.ok) return null;
+    const taskJson = await taskRes.json();
+    let dlPath = taskJson?.result?.download_url || '';
+
+    if (!dlPath && taskJson?.result?.tid) {
+      const tid = taskJson.result.tid;
+      for (let i = 0; i < 15; i++) {
+        await new Promise(r => setTimeout(r, 1300));
+        const pRes = await fetch(`https://api.fabdl.com/youtube/mp3-convert-progress/${encodeURIComponent(tid)}`, {
+          headers: { 'User-Agent': 'Mozilla/5.0' },
+          signal: AbortSignal.timeout(8000)
+        });
+        if (!pRes.ok) continue;
+        const pJson = await pRes.json();
+        if (pJson?.result?.download_url) {
+          dlPath = pJson.result.download_url;
+          break;
+        }
+      }
+    }
+
+    if (!dlPath) return null;
+    const fullDlUrl = dlPath.startsWith('http') ? dlPath : `https://api.fabdl.com${dlPath}`;
+    const audioRes = await fetch(fullDlUrl, {
+      headers: { 'User-Agent': 'Mozilla/5.0' },
+      signal: AbortSignal.timeout(40000)
+    });
+    if (!audioRes.ok) return null;
+    const buf = Buffer.from(await audioRes.arrayBuffer());
+    if (buf.length > 15000) {
+      return {
+        buffer: buf,
+        ext: '.mp3',
+        mimeType: 'audio/mpeg',
+        duration: Math.round((Number(resObj.duration_ms) || 0) / 1000),
+        rawTitle: resObj.title || '',
+        rawAuthor: resObj.author || '',
+        engine: 'fabdl-mp3'
+      };
+    }
+  } catch (err) {
+    console.warn('[YouTube MP3] FabDL falló:', err.message);
+  }
+  return null;
+}
+
+// Motor 2C: Piped Audio Gateways
+async function tryDownloadViaPipedGateways(videoId) {
+  const gateways = [
+    'https://api.piped.private.coffee',
+    'https://pipedapi.kavin.rocks',
+    'https://pipedapi.drgns.space'
+  ];
+
+  for (const gw of gateways) {
+    try {
+      const res = await fetch(`${gw}/streams/${videoId}`, {
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+        signal: AbortSignal.timeout(9000)
+      });
+      if (!res.ok) continue;
+      const data = await res.json();
+      const streams = Array.isArray(data.audioStreams) ? data.audioStreams.filter(s => s && s.url) : [];
+      if (streams.length === 0) continue;
+
+      streams.sort((a, b) => (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0));
+      const best = streams.find(s => String(s.mimeType || '').includes('mp4')) || streams[0];
+      const audioRes = await fetch(best.url, {
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+        signal: AbortSignal.timeout(40000)
+      });
+      if (!audioRes.ok) continue;
+      const buf = Buffer.from(await audioRes.arrayBuffer());
+      if (buf.length > 15000) {
+        const isMp4 = String(best.mimeType || '').includes('mp4');
+        return {
+          buffer: buf,
+          ext: isMp4 ? '.m4a' : '.webm',
+          mimeType: isMp4 ? 'audio/mp4' : 'audio/webm',
+          duration: Number(data.duration) || 0,
+          rawTitle: data.title || '',
+          rawAuthor: data.uploader || '',
+          engine: `piped (${gw})`
+        };
+      }
+    } catch (e) {}
+  }
+  return null;
+}
+
+async function downloadYouTubeAudioMultiEngine(videoId) {
+  // 1. Intentar extracción directa de alta velocidad desde YouTube Innertube (ANDROID_VR / IOS)
+  const innertubeRes = await tryDownloadViaYouTubeInnertube(videoId);
+  if (innertubeRes) return innertubeRes;
+
+  // 2. Respaldo Cloud MP3 Converter (Oceansaver / Loader.to -> devuelve .mp3 directo incluso en IPs de nube como Railway)
+  const oceanRes = await tryDownloadViaOceanSaverMp3(videoId);
+  if (oceanRes) return oceanRes;
+
+  // 3. Respaldo Cloud MP3 Converter (FabDL)
+  const fabRes = await tryDownloadViaFabDlMp3(videoId);
+  if (fabRes) return fabRes;
+
+  // 4. Respaldo Gateways Piped
+  const pipedRes = await tryDownloadViaPipedGateways(videoId);
+  if (pipedRes) return pipedRes;
+
+  return null;
+}
+
+// Endpoint rápido para previsualizar título, artista y miniatura al pegar un link de YouTube
+app.get('/api/music/youtube-info', requireAuth, async (req, res) => {
+  try {
+    const videoId = extractYouTubeVideoId(req.query.url || '');
+    if (!videoId) {
+      return res.status(400).json({ error: 'Link de YouTube no válido' });
+    }
+    const meta = await fetchYouTubeVideoMetadata(videoId);
+    res.json({
+      success: true,
+      videoId,
+      title: meta.title,
+      artist: meta.artist,
+      thumbnailUrl: meta.thumbnailUrl
+    });
+  } catch (err) {
+    res.status(500).json({ error: 'No se pudo obtener información del video' });
+  }
+});
+
+// Endpoint principal: recibe un link de YouTube, descarga el audio + portada, lo guarda en la BD y lo agrega a la playlist
+app.post('/api/music/youtube', requireAuth, async (req, res) => {
+  try {
+    const { youtubeUrl, playlistId, customTitle, customArtist } = req.body || {};
+    const videoId = extractYouTubeVideoId(youtubeUrl);
+    if (!videoId) {
+      return res.status(400).json({
+        error: 'El link de YouTube no es válido. Pega un enlace como https://www.youtube.com/watch?v=... o https://youtu.be/...'
+      });
+    }
+
+    console.log(`[YouTube MP3] Iniciando descarga para videoId=${videoId}...`);
+
+    // 1. Obtener metadatos y descargar la miniatura oficial como portada en paralelo con el audio
+    const [meta, coverUrl, audioResult] = await Promise.all([
+      fetchYouTubeVideoMetadata(videoId),
+      downloadYouTubeThumbnailToUploads(videoId),
+      downloadYouTubeAudioMultiEngine(videoId)
+    ]);
+
+    if (!audioResult || !audioResult.buffer || audioResult.buffer.length < 10000) {
+      return res.status(502).json({
+        error: 'No se pudo extraer el audio de este video de YouTube (puede tener restricción de edad o derechos). Prueba con otro link del mismo tema.'
+      });
+    }
+
+    console.log(`[YouTube MP3] ✅ Audio descargado (${Math.round(audioResult.buffer.length / 1024)} KB) vía motor: ${audioResult.engine}`);
+
+    // Si oEmbed no devolvió título pero el motor de descarga sí, parsear de ahí
+    let finalTitle = String(customTitle || '').trim();
+    let finalArtist = String(customArtist || '').trim();
+
+    if (!finalTitle || !finalArtist) {
+      const parsedFromEngine = audioResult.rawTitle
+        ? parseCleanYouTubeTitleAndArtist(audioResult.rawTitle, audioResult.rawAuthor || meta.rawAuthor)
+        : null;
+      if (!finalTitle) {
+        finalTitle = (meta.title && !meta.title.startsWith('YouTube Track ('))
+          ? meta.title
+          : (parsedFromEngine ? parsedFromEngine.title : meta.title);
+      }
+      if (!finalArtist) {
+        finalArtist = (meta.artist && meta.artist !== 'YouTube Music')
+          ? meta.artist
+          : (parsedFromEngine ? parsedFromEngine.artist : meta.artist);
+      }
+    }
+
+    // 2. Guardar el archivo de audio en public/uploads/ y en PostgreSQL (uploaded_files)
+    const ext = audioResult.ext || '.mp3';
+    const mimeType = audioResult.mimeType || 'audio/mpeg';
+    const cleanFilename = `music-yt-${Date.now()}-${videoId}${ext}`;
+
+    fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+    const filePath = path.join(UPLOADS_DIR, cleanFilename);
+    fs.writeFileSync(filePath, audioResult.buffer);
+
+    await saveUploadedFileToDb(cleanFilename, mimeType, audioResult.buffer.toString('base64'));
+
+    // 3. Crear la canción en la biblioteca y agregarla directamente a la playlist elegida
+    const newTrack = {
+      id: `track-yt-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      title: finalTitle || 'Canción de YouTube',
+      artist: finalArtist || 'Artista Desconocido',
+      album: 'YouTube Stream',
+      duration: Number(audioResult.duration) || Number(meta.duration) || 0,
+      url: `/uploads/${cleanFilename}`,
+      coverUrl: coverUrl || meta.thumbnailUrl || '',
+      filename: `${finalTitle}${ext}`,
+      youtubeId: videoId,
+      source: 'youtube',
+      createdAt: Date.now()
+    };
+
+    musicData.tracks.push(newTrack);
+
+    const targetPlaylistId = playlistId || liveState.music.activePlaylistId || 'playlist-default';
+    musicData.playlists.forEach(pl => {
+      if (pl.id === targetPlaylistId || (targetPlaylistId === '__all__' && pl.id === 'playlist-default')) {
+        if (!pl.trackIds.includes(newTrack.id)) {
+          pl.trackIds.push(newTrack.id);
+          pl.updatedAt = Date.now();
+        }
+      }
+    });
+
+    if (!liveState.music.currentTrackId) {
+      liveState.music.currentTrackId = newTrack.id;
+      liveState.music.currentTrack = { ...newTrack };
+      saveSettings();
+      io.emit('state-update', liveState);
+    }
+
+    saveMusicData(musicData);
+    io.emit('music-data-updated', musicData);
+
+    res.json({
+      success: true,
+      track: newTrack,
+      engine: audioResult.engine
+    });
+  } catch (err) {
+    console.error('[YouTube MP3] Error convirtiendo link de YouTube:', err);
+    res.status(500).json({
+      error: err.message || 'Ocurrió un error al descargar y convertir la canción de YouTube'
+    });
+  }
+});
+
 // Rutas directas para OBS y Host
 app.get('/overlay', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'overlay.html'));
@@ -3114,7 +3690,9 @@ io.on('connection', async (socket) => {
   // ============================================================
   function triggerMusicTrackPlayback(track, options = {}) {
     if (!track) return;
-    if (liveState.music.currentTrackId && liveState.music.currentTrackId !== track.id && !options.fromPrevHistory) {
+    const wasPlaying = !!liveState.music.isPlaying;
+    const isTrackSwitch = !!(liveState.music.currentTrackId && liveState.music.currentTrackId !== track.id);
+    if (isTrackSwitch && !options.fromPrevHistory) {
       musicPlayHistory.push(liveState.music.currentTrackId);
       if (musicPlayHistory.length > 50) musicPlayHistory.shift();
     }
@@ -3132,8 +3710,9 @@ io.on('connection', async (socket) => {
       io.emit('multicam-settings-updated', multicamSettings);
     }
     const offsetSec = (typeof options.offsetSec === 'number' && options.offsetSec >= 0) ? options.offsetSec : 0;
+    const crossfadeDelayMs = (wasPlaying && (isTrackSwitch || options.forceRestart)) ? 450 : 0;
     liveState.music.pausedAtOffset = offsetSec;
-    liveState.music.startedAt = Date.now() - Math.round(offsetSec * 1000);
+    liveState.music.startedAt = Date.now() + crossfadeDelayMs - Math.round(offsetSec * 1000);
     liveState.music.lastPlayTriggeredAt = Date.now();
     liveState.music.updatedAt = Date.now();
 
@@ -3152,6 +3731,7 @@ io.on('connection', async (socket) => {
       action: 'play',
       track: liveState.music.currentTrack,
       offsetSec,
+      forceRestart: !!options.forceRestart,
       startedAt: liveState.music.startedAt,
       playTriggeredAt: liveState.music.lastPlayTriggeredAt,
       volume: liveState.music.volume,

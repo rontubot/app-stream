@@ -2071,17 +2071,160 @@ let currentObsMusicState = {
 let musicHudHideTimer = null;
 let lastNotifiedPlayKeyOnObs = null;
 
-function applyObsMusicVolume() {
-  if (!obsMusicAudio) return;
-  // Solo silenciar si es el mini-monitor con ?preview=1 o si el usuario silenció explícitamente la música
-  const muted = !!(
+// Controlador de Fade-In / Fade-Out suave para Play, Pause, Stop y cambio de canciones (Siguiente / Anterior)
+const OBS_MUSIC_FADE_IN_MS = 650;
+const OBS_MUSIC_FADE_OUT_MS = 520;
+const OBS_MUSIC_SWITCH_FADE_OUT_MS = 480;
+let obsMusicFadeTimer = null;
+let activeMusicFadeMode = null; // 'in' | 'out-pause' | 'out-stop' | 'out-switch' | null
+let musicTransitionToken = 0;
+let pendingTargetTrackUrl = '';
+let lastExecutedPlayTriggerKey = '';
+
+function isObsMusicEffectivelyMuted() {
+  return !!(
     isOverlayEmbeddedPreview ||
     isMasterMuted ||
     currentObsMusicState.isMuted
   );
+}
+
+function getTargetObsMusicVolume() {
+  if (isObsMusicEffectivelyMuted()) return 0;
   const vol = typeof currentObsMusicState.volume === 'number' ? currentObsMusicState.volume : 75;
+  return Math.max(0, Math.min(1, vol / 100));
+}
+
+function stopObsMusicFadeTimer() {
+  if (obsMusicFadeTimer) {
+    clearInterval(obsMusicFadeTimer);
+    obsMusicFadeTimer = null;
+  }
+}
+
+function fadeObsMusicVolumeTo(targetVolGetter, durationMs, mode, onComplete) {
+  if (!obsMusicAudio) {
+    if (typeof onComplete === 'function') onComplete();
+    return;
+  }
+  stopObsMusicFadeTimer();
+  activeMusicFadeMode = mode;
+
+  const startVol = Math.max(0, Math.min(1, Number(obsMusicAudio.volume) || 0));
+  const initialTarget = typeof targetVolGetter === 'function' ? targetVolGetter() : Number(targetVolGetter) || 0;
+
+  if (durationMs <= 0 || Math.abs(startVol - initialTarget) < 0.008) {
+    obsMusicAudio.volume = Math.max(0, Math.min(1, initialTarget));
+    activeMusicFadeMode = null;
+    if (typeof onComplete === 'function') onComplete();
+    return;
+  }
+
+  const startedAt = performance.now();
+  const stepMs = 20;
+
+  obsMusicFadeTimer = setInterval(() => {
+    const elapsed = performance.now() - startedAt;
+    const progress = Math.max(0, Math.min(1, elapsed / durationMs));
+    // Curva suave ease-in-out para que el oído perciba una transición natural y progresiva
+    const eased = progress < 0.5
+      ? 2 * progress * progress
+      : 1 - Math.pow(-2 * progress + 2, 2) / 2;
+
+    const dynamicTarget = typeof targetVolGetter === 'function' ? targetVolGetter() : initialTarget;
+    const nextVol = startVol + (dynamicTarget - startVol) * eased;
+    obsMusicAudio.volume = Math.max(0, Math.min(1, nextVol));
+
+    if (progress >= 1) {
+      stopObsMusicFadeTimer();
+      obsMusicAudio.volume = Math.max(0, Math.min(1, dynamicTarget));
+      activeMusicFadeMode = null;
+      if (typeof onComplete === 'function') onComplete();
+    }
+  }, stepMs);
+}
+
+function applyObsMusicVolume() {
+  if (!obsMusicAudio) return;
+  const muted = isObsMusicEffectivelyMuted();
   obsMusicAudio.muted = muted;
-  obsMusicAudio.volume = muted ? 0 : Math.max(0, Math.min(1, vol / 100));
+
+  // Si hay un fade-out activo (pausa, stop o cambio de canción), no interrumpir la caída suave de volumen
+  if (activeMusicFadeMode === 'out-pause' || activeMusicFadeMode === 'out-stop' || activeMusicFadeMode === 'out-switch') {
+    if (muted) {
+      obsMusicAudio.volume = 0;
+    }
+    return;
+  }
+
+  // Si hay un fade-in activo, el timer ya lee getTargetObsMusicVolume() dinámicamente en cada paso
+  if (activeMusicFadeMode === 'in' && obsMusicFadeTimer) {
+    return;
+  }
+
+  obsMusicAudio.volume = getTargetObsMusicVolume();
+}
+
+function fadeOutAndPauseObsMusic(offsetSec) {
+  if (!obsMusicAudio) return;
+  if (isOverlayEmbeddedPreview) {
+    stopObsMusicFadeTimer();
+    activeMusicFadeMode = null;
+    obsMusicAudio.volume = 0;
+    if (!obsMusicAudio.paused) {
+      try { obsMusicAudio.pause(); } catch (e) {}
+    }
+    return;
+  }
+
+  // Si ya está haciendo fade-out de pausa o stop, dejar que termine suavemente
+  if (activeMusicFadeMode === 'out-pause' || activeMusicFadeMode === 'out-stop') {
+    return;
+  }
+
+  if (obsMusicAudio.paused || obsMusicAudio.volume <= 0.01) {
+    stopObsMusicFadeTimer();
+    activeMusicFadeMode = null;
+    obsMusicAudio.volume = 0;
+    try { obsMusicAudio.pause(); } catch (e) {}
+    if (typeof offsetSec === 'number' && obsMusicAudio.readyState >= 1) {
+      try { obsMusicAudio.currentTime = offsetSec; } catch (e) {}
+    }
+    return;
+  }
+
+  const token = ++musicTransitionToken;
+  fadeObsMusicVolumeTo(0, OBS_MUSIC_FADE_OUT_MS, 'out-pause', () => {
+    if (token !== musicTransitionToken) return;
+    try { obsMusicAudio.pause(); } catch (e) {}
+    if (typeof offsetSec === 'number' && obsMusicAudio.readyState >= 1) {
+      try { obsMusicAudio.currentTime = offsetSec; } catch (e) {}
+    }
+  });
+}
+
+function fadeOutAndStopObsMusic() {
+  if (!obsMusicAudio) return;
+  pendingTargetTrackUrl = '';
+  if (isOverlayEmbeddedPreview || obsMusicAudio.paused || obsMusicAudio.volume <= 0.01) {
+    stopObsMusicFadeTimer();
+    activeMusicFadeMode = null;
+    obsMusicAudio.volume = 0;
+    try { obsMusicAudio.pause(); } catch (e) {}
+    try { obsMusicAudio.currentTime = 0; } catch (e) {}
+    return;
+  }
+
+  if (activeMusicFadeMode === 'out-stop') {
+    return;
+  }
+
+  const token = ++musicTransitionToken;
+  fadeObsMusicVolumeTo(0, OBS_MUSIC_FADE_OUT_MS, 'out-stop', () => {
+    if (token !== musicTransitionToken) return;
+    try { obsMusicAudio.pause(); } catch (e) {}
+    try { obsMusicAudio.currentTime = 0; } catch (e) {}
+  });
 }
 
 function showOverlayAudioUnlockPrompt() {
@@ -2096,8 +2239,11 @@ function showOverlayAudioUnlockPrompt() {
     banner.addEventListener('click', () => {
       banner.remove();
       if (obsMusicAudio && currentObsMusicState.isPlaying) {
-        applyObsMusicVolume();
-        obsMusicAudio.play().catch(() => {});
+        obsMusicAudio.muted = isObsMusicEffectivelyMuted();
+        obsMusicAudio.volume = 0;
+        obsMusicAudio.play().then(() => {
+          fadeObsMusicVolumeTo(getTargetObsMusicVolume, OBS_MUSIC_FADE_IN_MS, 'in');
+        }).catch(() => {});
       }
     });
   }
@@ -2111,45 +2257,112 @@ function clearOverlayAudioUnlockPrompt() {
 ['click', 'pointerdown', 'keydown', 'touchstart'].forEach((evtName) => {
   window.addEventListener(evtName, () => {
     clearOverlayAudioUnlockPrompt();
-    if (!isOverlayEmbeddedPreview && obsMusicAudio && currentObsMusicState.isPlaying && obsMusicAudio.paused) {
-      applyObsMusicVolume();
-      obsMusicAudio.play().catch(() => {});
+    if (!isOverlayEmbeddedPreview && obsMusicAudio && currentObsMusicState.isPlaying && obsMusicAudio.paused && !activeMusicFadeMode) {
+      obsMusicAudio.muted = isObsMusicEffectivelyMuted();
+      obsMusicAudio.volume = 0;
+      obsMusicAudio.play().then(() => {
+        fadeObsMusicVolumeTo(getTargetObsMusicVolume, OBS_MUSIC_FADE_IN_MS, 'in');
+      }).catch(() => {});
     }
   }, { passive: true });
 });
 
-function loadAndPlayObsMusicTrack(trackUrl, targetOffsetSec = 0) {
-  if (!obsMusicAudio || !trackUrl || isOverlayEmbeddedPreview) return;
-  applyObsMusicVolume();
+function startObsTrackWithFadeIn(trackUrl, targetOffsetSec, token) {
+  if (!obsMusicAudio || token !== musicTransitionToken) return;
 
   const currentTrackUrl = obsMusicAudio.getAttribute('data-track-url') || '';
   const isNewUrl = currentTrackUrl !== trackUrl;
 
+  obsMusicAudio.muted = isObsMusicEffectivelyMuted();
+
   if (isNewUrl) {
     obsMusicAudio.setAttribute('data-track-url', trackUrl);
     obsMusicAudio.src = trackUrl;
-    if (targetOffsetSec > 0.5) {
+    if (targetOffsetSec > 1.2) {
       obsMusicAudio.addEventListener('loadedmetadata', () => {
+        if (token !== musicTransitionToken) return;
         try { obsMusicAudio.currentTime = targetOffsetSec; } catch (e) {}
       }, { once: true });
     }
-  } else if (typeof targetOffsetSec === 'number' && Math.abs((obsMusicAudio.currentTime || 0) - targetOffsetSec) > 2.0) {
-    if (obsMusicAudio.readyState >= 1) {
-      try { obsMusicAudio.currentTime = targetOffsetSec; } catch (e) {}
+  } else if (typeof targetOffsetSec === 'number') {
+    if (targetOffsetSec <= 0.3 && (obsMusicAudio.currentTime || 0) > 1.0) {
+      if (obsMusicAudio.readyState >= 1) {
+        try { obsMusicAudio.currentTime = 0; } catch (e) {}
+      }
+    } else if (Math.abs((obsMusicAudio.currentTime || 0) - targetOffsetSec) > 2.0) {
+      if (obsMusicAudio.readyState >= 1) {
+        try { obsMusicAudio.currentTime = targetOffsetSec; } catch (e) {}
+      }
     }
   }
+
+  // Si la canción estaba pausada (o empezando), arrancar desde volumen 0 y hacer Fade-In suave
+  const startFromVol = obsMusicAudio.paused ? 0 : Math.min(obsMusicAudio.volume || 0, 0.05);
+  obsMusicAudio.volume = startFromVol;
 
   const playPromise = obsMusicAudio.play();
   if (playPromise && typeof playPromise.then === 'function') {
     playPromise.then(() => {
+      if (token !== musicTransitionToken) return;
       clearOverlayAudioUnlockPrompt();
+      fadeObsMusicVolumeTo(getTargetObsMusicVolume, OBS_MUSIC_FADE_IN_MS, 'in');
     }).catch((err) => {
       console.warn('[Overlay Music] Autoplay bloqueado por el navegador hasta hacer clic en /overlay:', err.message);
       if (err && err.name === 'NotAllowedError') {
         showOverlayAudioUnlockPrompt();
       }
     });
+  } else {
+    fadeObsMusicVolumeTo(getTargetObsMusicVolume, OBS_MUSIC_FADE_IN_MS, 'in');
   }
+}
+
+function loadAndPlayObsMusicTrack(trackUrl, targetOffsetSec = 0, options = {}) {
+  if (!obsMusicAudio || !trackUrl || isOverlayEmbeddedPreview) return;
+
+  const currentTrackUrl = obsMusicAudio.getAttribute('data-track-url') || '';
+  const isNewUrl = currentTrackUrl !== trackUrl;
+  const forceCrossfade = !!options.forceCrossfade;
+
+  // Caso 1: Se estaba haciendo fade-out de pausa en la MISMA canción y el usuario le dio Play de nuevo
+  if (!isNewUrl && !forceCrossfade && (activeMusicFadeMode === 'out-pause' || activeMusicFadeMode === 'out-stop') && !obsMusicAudio.paused) {
+    pendingTargetTrackUrl = trackUrl;
+    const token = ++musicTransitionToken;
+    obsMusicAudio.muted = isObsMusicEffectivelyMuted();
+    fadeObsMusicVolumeTo(getTargetObsMusicVolume, OBS_MUSIC_FADE_IN_MS, 'in');
+    return;
+  }
+
+  // Caso 2: Ya está sonando esta misma canción sin pedir reinicio (evitar cortar el fade-in en curso)
+  if (!isNewUrl && !forceCrossfade && !obsMusicAudio.paused && activeMusicFadeMode !== 'out-switch') {
+    if (typeof targetOffsetSec === 'number' && Math.abs((obsMusicAudio.currentTime || 0) - targetOffsetSec) > 2.5) {
+      if (obsMusicAudio.readyState >= 1) {
+        try { obsMusicAudio.currentTime = targetOffsetSec; } catch (e) {}
+      }
+    }
+    if (!activeMusicFadeMode) {
+      fadeObsMusicVolumeTo(getTargetObsMusicVolume, 250, 'in');
+    }
+    return;
+  }
+
+  pendingTargetTrackUrl = trackUrl;
+  const token = ++musicTransitionToken;
+
+  // Caso 3: Hay una canción sonando actualmente y se cambia de tema (Siguiente, Anterior o elección de otro tema)
+  // Primero hacemos Fade-Out suave del tema actual y al llegar a 0 cargamos el nuevo tema con Fade-In
+  const isCurrentlyAudible = !obsMusicAudio.paused && (Number(obsMusicAudio.volume) || 0) > 0.015;
+  if (isCurrentlyAudible && (isNewUrl || forceCrossfade)) {
+    fadeObsMusicVolumeTo(0, OBS_MUSIC_SWITCH_FADE_OUT_MS, 'out-switch', () => {
+      if (token !== musicTransitionToken) return;
+      try { obsMusicAudio.pause(); } catch (e) {}
+      startObsTrackWithFadeIn(trackUrl, targetOffsetSec, token);
+    });
+    return;
+  }
+
+  // Caso 4: El reproductor estaba en pausa o detenido -> Arrancar directamente con Fade-In suave
+  startObsTrackWithFadeIn(trackUrl, targetOffsetSec, token);
 }
 
 function showMusicNowPlayingHud(track, durationSec = 8) {
@@ -2235,6 +2448,8 @@ socket.on('music-command', (cmd) => {
     currentObsMusicState.isPlaying = true;
     currentObsMusicState.currentTrackId = cmd.track.id || null;
 
+    const triggerKey = `${cmd.track.id || cmd.track.url}:${cmd.playTriggeredAt || cmd.startedAt || ''}`;
+
     // Mostrar notificación visual siempre (tanto en OBS como en el mini-monitor del panel)
     if (cmd.showNotification !== false) {
       const playKey = `${cmd.track.id || ''}:${cmd.playTriggeredAt || ''}`;
@@ -2257,17 +2472,27 @@ socket.on('music-command', (cmd) => {
       return;
     }
 
-    loadAndPlayObsMusicTrack(cmd.track.url, typeof cmd.offsetSec === 'number' ? cmd.offsetSec : 0);
+    // Evitar doble disparo si state-update ya inició este mismo trigger hace 1ms
+    if (cmd.playTriggeredAt && lastExecutedPlayTriggerKey === triggerKey) {
+      return;
+    }
+    if (cmd.playTriggeredAt) {
+      lastExecutedPlayTriggerKey = triggerKey;
+    }
+
+    loadAndPlayObsMusicTrack(
+      cmd.track.url,
+      typeof cmd.offsetSec === 'number' ? cmd.offsetSec : 0,
+      { forceCrossfade: !!cmd.forceRestart }
+    );
   } else if (cmd.action === 'pause') {
     currentObsMusicState.isPlaying = false;
-    obsMusicAudio.pause();
-    if (!isOverlayEmbeddedPreview && typeof cmd.offsetSec === 'number' && obsMusicAudio.readyState >= 1) {
-      try { obsMusicAudio.currentTime = cmd.offsetSec; } catch (e) {}
-    }
+    lastExecutedPlayTriggerKey = '';
+    fadeOutAndPauseObsMusic(cmd.offsetSec);
   } else if (cmd.action === 'stop') {
     currentObsMusicState.isPlaying = false;
-    obsMusicAudio.pause();
-    try { obsMusicAudio.currentTime = 0; } catch (e) {}
+    lastExecutedPlayTriggerKey = '';
+    fadeOutAndStopObsMusic();
     hideMusicNowPlayingHud();
   } else if (cmd.action === 'seek' && typeof cmd.offsetSec === 'number') {
     if (!isOverlayEmbeddedPreview && obsMusicAudio.readyState >= 1) {
@@ -2289,7 +2514,7 @@ function updateOverlayMusicFromState(music) {
   const track = music.currentTrack;
   if (!obsMusicAudio || !track || !track.url) {
     if (!music.isPlaying && obsMusicAudio && !obsMusicAudio.paused) {
-      obsMusicAudio.pause();
+      fadeOutAndPauseObsMusic();
     }
     return;
   }
@@ -2311,18 +2536,32 @@ function updateOverlayMusicFromState(music) {
       return;
     }
 
+    const triggerKey = `${track.id || track.url}:${music.lastPlayTriggeredAt || music.startedAt || ''}`;
+    if (music.lastPlayTriggeredAt && lastExecutedPlayTriggerKey === triggerKey) {
+      return;
+    }
+
     let targetOffset = typeof music.pausedAtOffset === 'number' ? music.pausedAtOffset : 0;
     if (typeof music.startedAt === 'number' && music.startedAt > 0) {
       targetOffset = Math.max(0, (Date.now() - music.startedAt) / 1000);
     }
 
     const currentTrackUrl = obsMusicAudio.getAttribute('data-track-url') || '';
-    if (currentTrackUrl !== track.url || obsMusicAudio.paused) {
-      loadAndPlayObsMusicTrack(track.url, targetOffset);
+    const isSwitchingToThisUrl = activeMusicFadeMode === 'out-switch' && pendingTargetTrackUrl === track.url;
+    const isResumingFromPauseFade = (activeMusicFadeMode === 'out-pause' || activeMusicFadeMode === 'out-stop');
+
+    if (!isSwitchingToThisUrl && (currentTrackUrl !== track.url || obsMusicAudio.paused || isResumingFromPauseFade)) {
+      if (music.lastPlayTriggeredAt) {
+        lastExecutedPlayTriggerKey = triggerKey;
+      }
+      loadAndPlayObsMusicTrack(track.url, targetOffset, {
+        forceCrossfade: currentTrackUrl !== '' && currentTrackUrl !== track.url
+      });
     }
   } else {
+    lastExecutedPlayTriggerKey = '';
     if (!obsMusicAudio.paused) {
-      obsMusicAudio.pause();
+      fadeOutAndPauseObsMusic(music.pausedAtOffset);
     }
   }
 }

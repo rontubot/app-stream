@@ -5080,6 +5080,21 @@ const musicHudPreviewCover = document.getElementById('music-hud-preview-cover');
 const musicHudPreviewTitle = document.getElementById('music-hud-preview-title');
 const musicHudPreviewArtist = document.getElementById('music-hud-preview-artist');
 
+// Elementos del Convertidor YouTube a MP3
+const inputMusicYoutubeUrl = document.getElementById('input-music-youtube-url');
+const btnMusicYoutubePaste = document.getElementById('btn-music-youtube-paste');
+const musicYoutubePreviewCard = document.getElementById('music-youtube-preview-card');
+const musicYoutubePreviewThumb = document.getElementById('music-youtube-preview-thumb');
+const musicYoutubePreviewTitle = document.getElementById('music-youtube-preview-title');
+const musicYoutubePreviewArtist = document.getElementById('music-youtube-preview-artist');
+const inputMusicYoutubeTitle = document.getElementById('input-music-youtube-title');
+const inputMusicYoutubeArtist = document.getElementById('input-music-youtube-artist');
+const selectYoutubeTargetPlaylist = document.getElementById('select-youtube-target-playlist');
+const musicYoutubeStatusBox = document.getElementById('music-youtube-status-box');
+const musicYoutubeStatusText = document.getElementById('music-youtube-status-text');
+const btnSubmitMusicYoutube = document.getElementById('btn-submit-music-youtube');
+const textSubmitMusicYoutube = document.getElementById('text-submit-music-youtube');
+
 const modalEditMusicTrack = document.getElementById('modal-edit-music-track');
 const btnCloseEditMusicModal = document.getElementById('btn-close-edit-music-modal');
 const btnCancelEditMusicModal = document.getElementById('btn-cancel-edit-music-modal');
@@ -5633,6 +5648,169 @@ if (btnSubmitMusicUpload) {
 }
 
 // ============================================================
+// CONVERTIDOR DE YOUTUBE A MP3 (DESCARGA Y AGREGA DIRECTO A PLAYLIST)
+// ============================================================
+let youtubePreviewDebounceTimer = null;
+let lastPreviewedYoutubeUrl = '';
+
+async function fetchAndRenderYouTubePreview(rawUrl) {
+  const url = String(rawUrl || '').trim();
+  if (!url || (!url.includes('youtube.com') && !url.includes('youtu.be') && !/^[a-zA-Z0-9_-]{11}$/.test(url))) {
+    if (musicYoutubePreviewCard) musicYoutubePreviewCard.classList.add('hidden');
+    lastPreviewedYoutubeUrl = '';
+    return;
+  }
+  if (url === lastPreviewedYoutubeUrl) return;
+  lastPreviewedYoutubeUrl = url;
+
+  try {
+    const res = await fetch(`/api/music/youtube-info?url=${encodeURIComponent(url)}`);
+    if (!res.ok) {
+      if (musicYoutubePreviewCard) musicYoutubePreviewCard.classList.add('hidden');
+      return;
+    }
+    const info = await res.json();
+    if (!info || !info.success) return;
+
+    if (musicYoutubePreviewThumb) {
+      musicYoutubePreviewThumb.src = info.thumbnailUrl || DEFAULT_MUSIC_COVER;
+      musicYoutubePreviewThumb.onerror = () => { musicYoutubePreviewThumb.src = DEFAULT_MUSIC_COVER; };
+    }
+    if (musicYoutubePreviewTitle) {
+      musicYoutubePreviewTitle.textContent = info.title || 'Canción de YouTube';
+    }
+    if (musicYoutubePreviewArtist) {
+      musicYoutubePreviewArtist.textContent = info.artist || 'YouTube Music';
+    }
+    if (inputMusicYoutubeTitle && !inputMusicYoutubeTitle.value.trim()) {
+      inputMusicYoutubeTitle.placeholder = info.title || 'Se autodetecta de YouTube...';
+    }
+    if (inputMusicYoutubeArtist && !inputMusicYoutubeArtist.value.trim()) {
+      inputMusicYoutubeArtist.placeholder = info.artist || 'Se autodetecta de YouTube...';
+    }
+    if (musicYoutubePreviewCard) {
+      musicYoutubePreviewCard.classList.remove('hidden');
+    }
+  } catch (e) {
+    if (musicYoutubePreviewCard) musicYoutubePreviewCard.classList.add('hidden');
+  }
+}
+
+if (inputMusicYoutubeUrl) {
+  inputMusicYoutubeUrl.addEventListener('input', () => {
+    if (youtubePreviewDebounceTimer) clearTimeout(youtubePreviewDebounceTimer);
+    youtubePreviewDebounceTimer = setTimeout(() => {
+      fetchAndRenderYouTubePreview(inputMusicYoutubeUrl.value);
+    }, 300);
+  });
+
+  inputMusicYoutubeUrl.addEventListener('paste', () => {
+    setTimeout(() => {
+      fetchAndRenderYouTubePreview(inputMusicYoutubeUrl.value);
+    }, 60);
+  });
+
+  inputMusicYoutubeUrl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (btnSubmitMusicYoutube && !btnSubmitMusicYoutube.disabled) {
+        btnSubmitMusicYoutube.click();
+      }
+    }
+  });
+}
+
+if (btnMusicYoutubePaste && inputMusicYoutubeUrl) {
+  btnMusicYoutubePaste.addEventListener('click', async () => {
+    try {
+      const clipText = await navigator.clipboard.readText();
+      if (clipText && clipText.trim()) {
+        inputMusicYoutubeUrl.value = clipText.trim();
+        fetchAndRenderYouTubePreview(clipText.trim());
+        showToast('📋 Link de YouTube pegado');
+      } else {
+        inputMusicYoutubeUrl.focus();
+      }
+    } catch (e) {
+      inputMusicYoutubeUrl.focus();
+      showToast('⚠️ Pega el link con Ctrl+V en el campo', 'error');
+    }
+  });
+}
+
+if (btnSubmitMusicYoutube) {
+  btnSubmitMusicYoutube.addEventListener('click', async () => {
+    const youtubeUrl = inputMusicYoutubeUrl ? inputMusicYoutubeUrl.value.trim() : '';
+    if (!youtubeUrl) {
+      showToast('⚠️ Pega un link de YouTube primero', 'error');
+      if (inputMusicYoutubeUrl) inputMusicYoutubeUrl.focus();
+      return;
+    }
+
+    const targetPlaylistId = (selectYoutubeTargetPlaylist && selectYoutubeTargetPlaylist.value)
+      || (selectActivePlaylist && selectActivePlaylist.value)
+      || 'playlist-default';
+    const customTitle = inputMusicYoutubeTitle ? inputMusicYoutubeTitle.value.trim() : '';
+    const customArtist = inputMusicYoutubeArtist ? inputMusicYoutubeArtist.value.trim() : '';
+
+    btnSubmitMusicYoutube.disabled = true;
+    btnSubmitMusicYoutube.classList.add('opacity-60', 'pointer-events-none');
+    if (textSubmitMusicYoutube) {
+      textSubmitMusicYoutube.textContent = 'DESCARGANDO Y CONVIRTIENDO DE YOUTUBE...';
+    }
+    if (musicYoutubeStatusBox) {
+      musicYoutubeStatusBox.classList.remove('hidden');
+    }
+    if (musicYoutubeStatusText) {
+      musicYoutubeStatusText.textContent = '⏳ Extrayendo audio y portada desde YouTube y subiendo al servidor...';
+    }
+
+    try {
+      const res = await fetch('/api/music/youtube', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          youtubeUrl,
+          playlistId: targetPlaylistId,
+          customTitle,
+          customArtist
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'No se pudo descargar la canción de YouTube');
+      }
+
+      if (inputMusicYoutubeUrl) inputMusicYoutubeUrl.value = '';
+      if (inputMusicYoutubeTitle) {
+        inputMusicYoutubeTitle.value = '';
+        inputMusicYoutubeTitle.placeholder = 'Se autodetecta de YouTube...';
+      }
+      if (inputMusicYoutubeArtist) {
+        inputMusicYoutubeArtist.value = '';
+        inputMusicYoutubeArtist.placeholder = 'Se autodetecta de YouTube...';
+      }
+      if (musicYoutubePreviewCard) musicYoutubePreviewCard.classList.add('hidden');
+      lastPreviewedYoutubeUrl = '';
+
+      showToast(`✅ "${data.track ? data.track.title : 'Canción'}" descargada de YouTube y agregada a la playlist`);
+    } catch (err) {
+      console.error('Error en convertidor YouTube a MP3:', err);
+      showToast(`❌ ${err.message || 'Error al descargar de YouTube'}`, 'error');
+    } finally {
+      btnSubmitMusicYoutube.disabled = false;
+      btnSubmitMusicYoutube.classList.remove('opacity-60', 'pointer-events-none');
+      if (textSubmitMusicYoutube) {
+        textSubmitMusicYoutube.textContent = 'DESCARGAR MP3 DE YOUTUBE Y AGREGAR A PLAYLIST';
+      }
+      if (musicYoutubeStatusBox) {
+        musicYoutubeStatusBox.classList.add('hidden');
+      }
+    }
+  });
+}
+
+// ============================================================
 // GESTIÓN DE PLAYLISTS Y CAMBIO DE ORDEN (DRAG & DROP + BOTONES ↑ / ↓)
 // ============================================================
 socket.on('music-data-updated', (data) => {
@@ -5705,6 +5883,21 @@ function renderPlaylistsSelectors() {
     const targetToSet = (activeId !== '__all__' ? activeId : prevUploadVal) || 'playlist-default';
     if ([...selectUploadTargetPlaylist.options].some(o => o.value === targetToSet)) {
       selectUploadTargetPlaylist.value = targetToSet;
+    }
+  }
+
+  if (selectYoutubeTargetPlaylist) {
+    const prevYtVal = selectYoutubeTargetPlaylist.value || activeId;
+    selectYoutubeTargetPlaylist.innerHTML = '';
+    playlists.forEach(pl => {
+      const opt = document.createElement('option');
+      opt.value = pl.id;
+      opt.textContent = pl.name;
+      selectYoutubeTargetPlaylist.appendChild(opt);
+    });
+    const targetYtToSet = (activeId !== '__all__' ? activeId : prevYtVal) || 'playlist-default';
+    if ([...selectYoutubeTargetPlaylist.options].some(o => o.value === targetYtToSet)) {
+      selectYoutubeTargetPlaylist.value = targetYtToSet;
     }
   }
 
