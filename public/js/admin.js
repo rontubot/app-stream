@@ -59,8 +59,9 @@ const iconTopHudToggle = document.getElementById('icon-top-hud-toggle');
 const textTopHudToggle = document.getElementById('text-top-hud-toggle');
 const btnToggleTopHudSpectrum = document.getElementById('btn-toggle-top-hud-spectrum');
 const textTopHudSpectrum = document.getElementById('text-top-hud-spectrum');
-const btnMusicToggleSpectrum = document.getElementById('btn-music-toggle-spectrum');
-const textMusicToggleSpectrum = document.getElementById('text-music-toggle-spectrum');
+const topHudSpectrumStatusBadge = document.getElementById('top-hud-spectrum-status-badge');
+const btnCfgCardTopHudSpectrum = document.getElementById('btn-cfg-card-top-hud-spectrum');
+const textCfgCardTopHudSpectrum = document.getElementById('text-cfg-card-top-hud-spectrum');
 const inputTopHudText = document.getElementById('input-top-hud-text');
 const btnSaveTopHudText = document.getElementById('btn-save-top-hud-text');
 const btnTestFollow = document.getElementById('btn-test-follow');
@@ -1948,13 +1949,22 @@ function syncTopHudSpectrumAdminUI(isEnabled) {
       textTopHudSpectrum.textContent = 'ESPECTRO EN HUD: OFF';
     }
   }
-  if (btnMusicToggleSpectrum && textMusicToggleSpectrum) {
+  if (topHudSpectrumStatusBadge) {
     if (on) {
-      btnMusicToggleSpectrum.className = 'flex-1 min-w-[140px] py-1.5 px-2.5 rounded-xl bg-cyber-green text-black border border-cyber-green text-[11px] font-chakra font-extrabold uppercase flex items-center justify-center gap-1.5 shadow-[0_0_12px_rgba(0,255,102,0.3)] transition-all cursor-pointer whitespace-nowrap';
-      textMusicToggleSpectrum.textContent = 'ESPECTRO HUD LOGO: ON';
+      topHudSpectrumStatusBadge.className = 'px-2 py-0.5 rounded bg-cyber-green/20 text-cyber-green text-[10px] font-mono font-bold border border-cyber-green/40 uppercase';
+      topHudSpectrumStatusBadge.textContent = 'ESPECTRO ACTIVO';
     } else {
-      btnMusicToggleSpectrum.className = 'flex-1 min-w-[140px] py-1.5 px-2.5 rounded-xl bg-cyber-card border border-cyber-border text-gray-400 text-[11px] font-chakra font-bold uppercase flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap';
-      textMusicToggleSpectrum.textContent = 'ESPECTRO HUD LOGO: OFF';
+      topHudSpectrumStatusBadge.className = 'px-2 py-0.5 rounded bg-gray-800 text-gray-400 text-[10px] font-mono font-bold border border-gray-700 uppercase';
+      topHudSpectrumStatusBadge.textContent = 'ESPECTRO APAGADO';
+    }
+  }
+  if (btnCfgCardTopHudSpectrum && textCfgCardTopHudSpectrum) {
+    if (on) {
+      btnCfgCardTopHudSpectrum.className = 'w-full sm:w-auto px-4 py-2.5 rounded-xl bg-cyber-green text-black font-chakra font-extrabold text-xs uppercase hover:bg-emerald-400 transition-all flex items-center justify-center gap-2 shadow-[0_0_15px_rgba(0,255,102,0.3)] cursor-pointer shrink-0';
+      textCfgCardTopHudSpectrum.textContent = 'ESPECTRO ACTIVO (APAGAR)';
+    } else {
+      btnCfgCardTopHudSpectrum.className = 'w-full sm:w-auto px-4 py-2.5 rounded-xl bg-cyber-card border border-cyber-border hover:border-cyber-green text-gray-300 hover:text-cyber-green font-chakra font-extrabold text-xs uppercase transition-all flex items-center justify-center gap-2 cursor-pointer shrink-0';
+      textCfgCardTopHudSpectrum.textContent = 'ACTIVAR ESPECTRO EN HUD';
     }
   }
 }
@@ -1976,9 +1986,6 @@ function handleToggleTopHudSpectrum() {
 
 if (btnToggleTopHudSpectrum) {
   btnToggleTopHudSpectrum.addEventListener('click', handleToggleTopHudSpectrum);
-}
-if (btnMusicToggleSpectrum) {
-  btnMusicToggleSpectrum.addEventListener('click', handleToggleTopHudSpectrum);
 }
 
 if (btnToggleTopHud) {
@@ -6764,11 +6771,11 @@ function syncMusicAdminUI(music) {
   if (btnMusicAutoplay && textMusicAutoplay) {
     const autoOn = music.autoplay !== false;
     if (autoOn) {
-      btnMusicAutoplay.className = 'flex-1 min-w-[130px] py-1.5 px-2.5 rounded-xl bg-cyber-green/15 border border-cyber-green/60 text-cyber-green text-[11px] font-chakra font-extrabold uppercase flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap';
-      textMusicAutoplay.textContent = 'AUTOMÁTICO: ON';
+      btnMusicAutoplay.className = 'flex-1 min-w-[160px] py-1.5 px-3 rounded-xl bg-cyber-green/15 border border-cyber-green/60 text-cyber-green text-[11px] font-chakra font-extrabold uppercase flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap';
+      textMusicAutoplay.textContent = 'AUTOMÁTICO (CONTINUAR): ON';
     } else {
-      btnMusicAutoplay.className = 'flex-1 min-w-[130px] py-1.5 px-2.5 rounded-xl bg-cyber-card border border-cyber-border text-gray-400 text-[11px] font-chakra font-bold uppercase flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap';
-      textMusicAutoplay.textContent = 'AUTOMÁTICO: OFF';
+      btnMusicAutoplay.className = 'flex-1 min-w-[160px] py-1.5 px-3 rounded-xl bg-cyber-card border border-cyber-border text-gray-400 text-[11px] font-chakra font-bold uppercase flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap';
+      textMusicAutoplay.textContent = 'AUTOMÁTICO (CONTINUAR): OFF';
     }
   }
 
@@ -6776,16 +6783,12 @@ function syncMusicAdminUI(music) {
   if (btnMusicAutoNotify && textMusicAutoNotify) {
     const notifyOn = music.showNotificationOnChange !== false;
     if (notifyOn) {
-      btnMusicAutoNotify.className = 'flex-1 min-w-[130px] py-1.5 px-2.5 rounded-xl bg-cyan-400/15 border border-cyan-400/60 text-cyan-300 text-[11px] font-chakra font-extrabold uppercase flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap';
-      textMusicAutoNotify.textContent = 'NOTIFICAR HUD: ON';
+      btnMusicAutoNotify.className = 'flex-1 min-w-[160px] py-1.5 px-3 rounded-xl bg-cyan-400/15 border border-cyan-400/60 text-cyan-300 text-[11px] font-chakra font-extrabold uppercase flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap';
+      textMusicAutoNotify.textContent = 'NOTIFICAR EN STREAM: ON';
     } else {
-      btnMusicAutoNotify.className = 'flex-1 min-w-[130px] py-1.5 px-2.5 rounded-xl bg-cyber-card border border-cyber-border text-gray-400 text-[11px] font-chakra font-bold uppercase flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap';
-      textMusicAutoNotify.textContent = 'NOTIFICAR HUD: OFF';
+      btnMusicAutoNotify.className = 'flex-1 min-w-[160px] py-1.5 px-3 rounded-xl bg-cyber-card border border-cyber-border text-gray-400 text-[11px] font-chakra font-bold uppercase flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap';
+      textMusicAutoNotify.textContent = 'NOTIFICAR EN STREAM: OFF';
     }
-  }
-
-  if (currentLiveState && currentLiveState.topHud) {
-    syncTopHudSpectrumAdminUI(currentLiveState.topHud.spectrumEnabled !== false);
   }
 
   // Volumen y Mute

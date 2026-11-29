@@ -2590,10 +2590,13 @@ socket.on('master-mute-changed', () => {
 
 // ============================================================
 // ESPECTRO MUSICAL EN TIEMPO REAL BAJO EL HUD SUPERIOR (BAJOS • MEDIOS • AGUDOS)
+// Picos pronunciados y respuesta ultra-rápida (bajan y suben con agilidad)
 // ============================================================
 const HUD_SPECTRUM_BAR_COUNT = 54; // 18 Bajos (Izq) + 18 Medios (Centro) + 18 Agudos (Der)
 const hudSpectrumBarEls = [];
 const hudSpectrumBarValues = new Float32Array(HUD_SPECTRUM_BAR_COUNT);
+const hudSpectrumSlowEnv = new Float32Array(HUD_SPECTRUM_BAR_COUNT);
+const hudSpectrumContour = new Float32Array(HUD_SPECTRUM_BAR_COUNT);
 
 let obsSpectrumAudioCtx = null;
 let obsSpectrumAnalyser = null;
@@ -2616,7 +2619,11 @@ function initHudSpectrumDomBars() {
     bar.className = `hud-spec-bar ${bandClass}`;
     hudSpectrumBarsContainer.appendChild(bar);
     hudSpectrumBarEls.push(bar);
-    hudSpectrumBarValues[i] = 0.11;
+    hudSpectrumBarValues[i] = 0.06;
+    hudSpectrumSlowEnv[i] = 0.15;
+    // Perfil de silueta con picos y valles naturales para que las barras vecinas nunca se vean planas
+    const notch = 0.72 + 0.36 * Math.abs(Math.sin(i * 1.37)) + 0.18 * Math.cos(i * 2.71);
+    hudSpectrumContour[i] = notch;
   }
 }
 
@@ -2635,8 +2642,10 @@ function ensureObsMusicSpectrumAnalyser() {
 
     obsSpectrumAudioCtx = new AudioCtx();
     obsSpectrumAnalyser = obsSpectrumAudioCtx.createAnalyser();
-    obsSpectrumAnalyser.fftSize = 256; // 128 bins de frecuencia (Bajos, Medios y Agudos)
-    obsSpectrumAnalyser.smoothingTimeConstant = 0.78;
+    obsSpectrumAnalyser.fftSize = 1024; // 512 bins de alta resolución para separar cada barra
+    obsSpectrumAnalyser.minDecibels = -80;
+    obsSpectrumAnalyser.maxDecibels = -22;
+    obsSpectrumAnalyser.smoothingTimeConstant = 0.30; // Muy bajo para que suban y bajen súper rápido
     obsSpectrumDataArray = new Uint8Array(obsSpectrumAnalyser.frequencyBinCount);
 
     const sourceNode = obsSpectrumAudioCtx.createMediaElementSource(obsMusicAudio);
@@ -2666,18 +2675,32 @@ if (obsMusicAudio && !isOverlayEmbeddedPreview) {
   }, { passive: true });
 });
 
-function sampleFrequencyBandRange(dataArr, startBin, endBin, gain = 1.0) {
+function samplePeakFrequencyBand(dataArr, startBin, endBin, gain = 1.0) {
   if (!dataArr || dataArr.length === 0) return 0;
-  const s = Math.max(0, Math.min(dataArr.length - 1, Math.floor(startBin)));
+  const s = Math.max(1, Math.min(dataArr.length - 1, Math.floor(startBin)));
   const e = Math.max(s, Math.min(dataArr.length - 1, Math.ceil(endBin)));
-  let sum = 0;
-  let count = 0;
+  let peak = 0;
   for (let b = s; b <= e; b++) {
-    sum += dataArr[b];
-    count++;
+    if (dataArr[b] > peak) peak = dataArr[b];
   }
-  const avg = count > 0 ? (sum / count) / 255 : 0;
-  return Math.min(1, avg * gain);
+  return Math.min(1, (peak / 255) * gain);
+}
+
+function shapeDynamicPeakLevel(barIdx, rawVal, gateFloor, exponent, transientMul) {
+  // Actualizar envolvente lenta para detectar golpes/transientes (picos repentinos)
+  const prevEnv = hudSpectrumSlowEnv[barIdx];
+  hudSpectrumSlowEnv[barIdx] = prevEnv + (rawVal - prevEnv) * 0.11;
+
+  // Diferencia entre el golpe instantáneo y el promedio reciente = pico explosivo
+  const transientFlux = Math.max(0, rawVal - hudSpectrumSlowEnv[barIdx]) * transientMul;
+
+  // Puerta de ruido para dejar los valles bien cortos arriba y expandir los picos hacia abajo
+  const gated = Math.max(0, (rawVal - gateFloor) / (1 - gateFloor));
+  const curved = Math.pow(gated, exponent);
+
+  // Combinar la curva exponencial + golpe transiente + silueta de picos/valles por barra
+  const combined = (curved * 0.78 + transientFlux) * hudSpectrumContour[barIdx];
+  return Math.max(0.06, Math.min(1.0, 0.06 + combined * 0.94));
 }
 
 function renderHudSpectrumFrame(nowMs) {
@@ -2699,8 +2722,8 @@ function renderHudSpectrumFrame(nowMs) {
   let hasLiveFftSignal = false;
   if (isMusicActive && obsSpectrumAnalyser && obsSpectrumDataArray && obsSpectrumAudioCtx && obsSpectrumAudioCtx.state === 'running') {
     obsSpectrumAnalyser.getByteFrequencyData(obsSpectrumDataArray);
-    for (let k = 1; k < 48; k++) {
-      if (obsSpectrumDataArray[k] > 3) {
+    for (let k = 1; k < 120; k++) {
+      if (obsSpectrumDataArray[k] > 5) {
         hasLiveFftSignal = true;
         break;
       }
@@ -2710,56 +2733,54 @@ function renderHudSpectrumFrame(nowMs) {
   const t = (nowMs || performance.now()) * 0.001;
 
   for (let i = 0; i < HUD_SPECTRUM_BAR_COUNT; i++) {
-    let targetLevel = 0.11;
+    let targetLevel = 0.06;
 
     if (isMusicActive) {
       if (hasLiveFftSignal) {
-        // Mapeo real de frecuencias del tema que se reproduce:
-        // 0..17  -> BAJOS  (Sub-grave y bombo/bajo: bins 1 a 9, ~20 Hz - 380 Hz)
-        // 18..35 -> MEDIOS (Voces, guitarras, sintes: bins 10 a 42, ~380 Hz - 3.6 kHz)
-        // 36..53 -> AGUDOS (Hi-hats, platillos, brillo: bins 43 a 96, ~3.6 kHz - 16 kHz)
+        // Mapeo real de alta resolución (512 bins) con detector de picos y transientes:
+        // 0..17  -> BAJOS  (Sub-grave, bombo y bajo: bins 1 a 19, ~20 Hz - 400 Hz)
+        // 18..35 -> MEDIOS (Voces, guitarras, sintes: bins 20 a 135, ~400 Hz - 3.0 kHz)
+        // 36..53 -> AGUDOS (Hi-hats, platillos, brillo: bins 136 a 380, ~3.0 kHz - 15 kHz)
         if (i < 18) {
-          const norm = i / 17;
-          const binPos = 1 + norm * 8;
-          const raw = sampleFrequencyBandRange(obsSpectrumDataArray, binPos, binPos + 1.2, 1.05);
-          // Curva sutil para que los bajos tengan pegada limpia sin saturar
-          targetLevel = 0.12 + Math.pow(raw, 1.15) * 0.88;
+          const binPos = 1 + i;
+          const raw = samplePeakFrequencyBand(obsSpectrumDataArray, binPos, binPos + 1, 1.08);
+          targetLevel = shapeDynamicPeakLevel(i, raw, 0.24, 2.35, 2.3);
         } else if (i < 36) {
           const norm = (i - 18) / 17;
-          const binPos = 10 + norm * 31;
-          const raw = sampleFrequencyBandRange(obsSpectrumDataArray, binPos, binPos + 2.0, 1.28);
-          targetLevel = 0.12 + Math.pow(raw, 1.05) * 0.86;
+          const binPos = 20 + Math.pow(norm, 1.35) * 112;
+          const raw = samplePeakFrequencyBand(obsSpectrumDataArray, binPos, binPos + 3, 1.32);
+          targetLevel = shapeDynamicPeakLevel(i, raw, 0.20, 2.15, 2.5);
         } else {
           const norm = (i - 36) / 17;
-          const binPos = 43 + norm * 52;
-          const raw = sampleFrequencyBandRange(obsSpectrumDataArray, binPos, binPos + 3.2, 1.55);
-          targetLevel = 0.12 + Math.pow(raw, 0.95) * 0.84;
+          const binPos = 136 + Math.pow(norm, 1.4) * 240;
+          const raw = samplePeakFrequencyBand(obsSpectrumDataArray, binPos, binPos + 6, 1.65);
+          targetLevel = shapeDynamicPeakLevel(i, raw, 0.16, 1.95, 2.6);
         }
       } else {
-        // Simulación rítmica armónica cuando se previsualiza en el mini-monitor (?preview=1)
+        // Simulación de alta velocidad con picos marcados para el mini-monitor (?preview=1)
         if (i < 18) {
-          const pulse = Math.max(0, Math.sin(t * 7.2 - i * 0.18) * 0.55 + Math.sin(t * 3.6) * 0.45);
-          targetLevel = 0.15 + pulse * 0.72;
+          const kick = Math.pow(Math.max(0, Math.sin(t * 13.5 - i * 0.42) * Math.cos(t * 6.8 + i * 0.3)), 2.6);
+          targetLevel = 0.06 + Math.min(0.94, kick * 1.15 * hudSpectrumContour[i]);
         } else if (i < 36) {
-          const wave = Math.abs(Math.sin(t * 9.5 + i * 0.35) * Math.cos(t * 4.2 - i * 0.15));
-          targetLevel = 0.14 + wave * 0.68;
+          const vocalPeak = Math.pow(Math.abs(Math.sin(t * 18.0 + i * 0.75) * Math.cos(t * 9.2 - i * 0.45)), 2.4);
+          targetLevel = 0.06 + Math.min(0.94, vocalPeak * 1.1 * hudSpectrumContour[i]);
         } else {
-          const shimmer = Math.abs(Math.sin(t * 14.0 + i * 0.55) * Math.sin(t * 6.3 + i * 0.25));
-          targetLevel = 0.13 + shimmer * 0.58;
+          const hatPeak = Math.pow(Math.abs(Math.sin(t * 26.0 + i * 1.1) * Math.sin(t * 14.5 - i * 0.65)), 2.5);
+          targetLevel = 0.06 + Math.min(0.92, hatPeak * 1.05 * hudSpectrumContour[i]);
         }
       }
     }
 
-    // Suavizado ataque rápido / caída elegante
+    // Ataque y caída de alta velocidad: bajan de golpe en cada pico (0.82) y vuelven a subir rápido (0.48)
     const currentVal = hudSpectrumBarValues[i];
-    const smoothing = targetLevel > currentVal ? 0.36 : 0.16;
-    const nextVal = currentVal + (targetLevel - currentVal) * smoothing;
+    const speed = targetLevel > currentVal ? 0.82 : 0.48;
+    const nextVal = currentVal + (targetLevel - currentVal) * speed;
     hudSpectrumBarValues[i] = nextVal;
 
     const el = hudSpectrumBarEls[i];
     if (el) {
       el.style.transform = `scaleY(${nextVal.toFixed(3)})`;
-      el.style.opacity = (0.45 + Math.min(0.55, nextVal * 0.65)).toFixed(2);
+      el.style.opacity = (0.38 + Math.min(0.62, nextVal * 0.85)).toFixed(2);
     }
   }
 }

@@ -1892,6 +1892,33 @@
           </div>
         </div>
 
+        <!-- Control Independiente del Espectro Musical Inferior (Bajos • Medios • Agudos) en el HUD Superior -->
+        <div class="bg-cyber-card/85 p-4 rounded-xl border border-cyber-green/40 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3.5 shadow-[0_0_18px_rgba(0,255,102,0.08)]">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-10 h-10 rounded-xl bg-cyber-green/15 border border-cyber-green/60 flex items-center justify-center text-cyber-green shrink-0 shadow-[0_0_12px_rgba(0,255,102,0.25)]">
+              <i data-lucide="activity" class="w-5 h-5"></i>
+            </div>
+            <div class="min-w-0">
+              <div class="flex items-center gap-2 flex-wrap">
+                <h3 class="text-xs sm:text-sm font-bold font-chakra uppercase tracking-wide text-white">
+                  ESPECTRO MUSICAL EN BASE DEL HUD SUPERIOR (BAJOS • MEDIOS • AGUDOS)
+                </h3>
+                <span id="top-hud-spectrum-status-badge" class="px-2 py-0.5 rounded bg-cyber-green/20 text-cyber-green text-[10px] font-mono font-bold border border-cyber-green/40 uppercase">
+                  ESPECTRO ACTIVO
+                </span>
+              </div>
+              <p class="text-[11px] text-gray-400 mt-0.5">
+                Barras de sonido verdes apuntando hacia abajo en la parte inferior del HUD del logo, sincronizadas con los bajos, medios y agudos de la música en reproducción.
+              </p>
+            </div>
+          </div>
+
+          <button id="btn-cfg-card-top-hud-spectrum" type="button" onclick="document.getElementById('btn-toggle-top-hud-spectrum')?.click()" class="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-cyber-green text-black font-chakra font-extrabold text-xs uppercase hover:bg-emerald-400 transition-all flex items-center justify-center gap-2 shadow-[0_0_15px_rgba(0,255,102,0.3)] cursor-pointer shrink-0">
+            <i data-lucide="activity" class="w-4 h-4"></i>
+            <span id="text-cfg-card-top-hud-spectrum">DESACTIVAR ESPECTRO EN HUD</span>
+          </button>
+        </div>
+
         <!-- Controles Marquesina Superior -->
         <div class="bg-cyber-card/80 p-4 rounded-xl border border-cyber-border space-y-3">
           <label class="text-xs font-chakra font-bold text-gray-200 flex items-center gap-2">
@@ -2491,21 +2518,16 @@
               </div>
             </div>
 
-            <!-- Fila Inferior del Reproductor: Reproductor Automático + Notificación Automática + Espectro en HUD Superior -->
+            <!-- Fila Inferior del Reproductor: Reproductor Automático + Notificación Automática -->
             <div class="pt-2 border-t border-cyber-border/60 flex flex-wrap items-center justify-between gap-2">
-              <button id="btn-music-autoplay" type="button" class="flex-1 min-w-[130px] py-1.5 px-2.5 rounded-xl bg-cyber-green/15 border border-cyber-green/60 text-cyber-green text-[11px] font-chakra font-extrabold uppercase flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap" title="Al terminar una canción pasa automáticamente a la siguiente de la playlist">
+              <button id="btn-music-autoplay" type="button" class="flex-1 min-w-[160px] py-1.5 px-3 rounded-xl bg-cyber-green/15 border border-cyber-green/60 text-cyber-green text-[11px] font-chakra font-extrabold uppercase flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap" title="Al terminar una canción pasa automáticamente a la siguiente de la playlist">
                 <i data-lucide="zap" class="w-3.5 h-3.5 shrink-0"></i>
-                <span id="text-music-autoplay">AUTOMÁTICO: ON</span>
+                <span id="text-music-autoplay">AUTOMÁTICO (CONTINUAR): ON</span>
               </button>
 
-              <button id="btn-music-auto-notify" type="button" class="flex-1 min-w-[130px] py-1.5 px-2.5 rounded-xl bg-cyan-400/15 border border-cyan-400/60 text-cyan-300 text-[11px] font-chakra font-extrabold uppercase flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap" title="Mostrar automáticamente la notificación con canción, artista y portada en el stream al cambiar canción">
+              <button id="btn-music-auto-notify" type="button" class="flex-1 min-w-[160px] py-1.5 px-3 rounded-xl bg-cyan-400/15 border border-cyan-400/60 text-cyan-300 text-[11px] font-chakra font-extrabold uppercase flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap" title="Mostrar automáticamente la notificación con canción, artista y portada en el stream al cambiar canción">
                 <i data-lucide="bell-ring" class="w-3.5 h-3.5 shrink-0"></i>
-                <span id="text-music-auto-notify">NOTIFICAR HUD: ON</span>
-              </button>
-
-              <button id="btn-music-toggle-spectrum" type="button" class="flex-1 min-w-[140px] py-1.5 px-2.5 rounded-xl bg-cyber-green text-black border border-cyber-green text-[11px] font-chakra font-extrabold uppercase flex items-center justify-center gap-1.5 shadow-[0_0_12px_rgba(0,255,102,0.3)] transition-all cursor-pointer whitespace-nowrap" title="Activar o desactivar aparte las barras de espectro musical (Bajos, Medios y Agudos) apuntando hacia abajo en el HUD Superior del logo">
-                <i data-lucide="activity" class="w-3.5 h-3.5 shrink-0"></i>
-                <span id="text-music-toggle-spectrum">ESPECTRO HUD LOGO: ON</span>
+                <span id="text-music-auto-notify">NOTIFICAR EN STREAM: ON</span>
               </button>
             </div>
           </div>

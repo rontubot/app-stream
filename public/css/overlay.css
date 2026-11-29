@@ -2157,14 +2157,14 @@ html, body {
 
 /* ============================================================
    ESPECTRO MUSICAL INFERIOR DEL HUD SUPERIOR (BAJOS • MEDIOS • AGUDOS)
-   Barras verdes sutiles apuntando hacia abajo desde la base del HUD
+   Barras verdes sutiles con picos bien marcados apuntando hacia abajo
    ============================================================ */
 .hud-bottom-spectrum {
   position: absolute;
   top: calc(100% - 1px);
-  left: 20px;
-  right: 20px;
-  height: 24px;
+  left: 18px;
+  right: 18px;
+  height: 40px;
   pointer-events: none;
   z-index: -1;
   opacity: 0;
@@ -2176,12 +2176,12 @@ html, body {
 }
 
 .hud-bottom-spectrum.is-enabled {
-  opacity: 0.42;
+  opacity: 0.4;
   transform: translateY(0) scaleY(1);
 }
 
 .hud-bottom-spectrum.is-enabled.is-playing {
-  opacity: 0.92;
+  opacity: 0.96;
   transform: translateY(0) scaleY(1);
 }
 
@@ -2205,24 +2205,24 @@ html, body {
   justify-content: space-between;
   gap: 3px;
   width: 100%;
-  height: 22px;
+  height: 38px;
   padding: 0 4px;
   mask-image: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(0, 0, 0, 0.65) 4%,
-    #000 10%,
-    #000 90%,
-    rgba(0, 0, 0, 0.65) 96%,
+    rgba(0, 0, 0, 0.65) 3%,
+    #000 8%,
+    #000 92%,
+    rgba(0, 0, 0, 0.65) 97%,
     transparent 100%
   );
   -webkit-mask-image: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(0, 0, 0, 0.65) 4%,
-    #000 10%,
-    #000 90%,
-    rgba(0, 0, 0, 0.65) 96%,
+    rgba(0, 0, 0, 0.65) 3%,
+    #000 8%,
+    #000 92%,
+    rgba(0, 0, 0, 0.65) 97%,
     transparent 100%
   );
 }
@@ -2231,45 +2231,48 @@ html, body {
   flex: 1;
   min-width: 2.5px;
   max-width: 5px;
-  height: 21px;
-  border-radius: 0 0 3px 3px;
+  height: 36px;
+  border-radius: 0 0 4px 4px;
   transform-origin: top center;
-  transform: scaleY(0.11);
+  transform: scaleY(0.07);
   will-change: transform, opacity;
   opacity: 0.85;
 }
 
-/* Bajos (Izquierda): Verde Esmeralda Profundo y Neón */
+/* Bajos (Izquierda): Verde Esmeralda Profundo con punta brillante en picos */
 .hud-spec-bar.band-bass {
   background: linear-gradient(
     180deg,
-    rgba(0, 255, 102, 0.95) 0%,
-    rgba(16, 185, 129, 0.82) 65%,
-    rgba(52, 211, 153, 0.98) 100%
+    rgba(0, 255, 102, 0.88) 0%,
+    rgba(16, 185, 129, 0.92) 62%,
+    #00ff66 88%,
+    #d1fae5 100%
   );
-  box-shadow: 0 2px 7px rgba(0, 255, 102, 0.42);
+  box-shadow: 0 3px 10px rgba(0, 255, 102, 0.5);
 }
 
 /* Medios (Centro bajo el logo BirraVerde): Verde Neón Brillante con punta luminosa */
 .hud-spec-bar.band-mid {
   background: linear-gradient(
     180deg,
-    rgba(0, 255, 102, 0.98) 0%,
-    rgba(0, 230, 118, 0.86) 68%,
-    rgba(167, 243, 208, 0.96) 100%
+    rgba(0, 255, 102, 0.92) 0%,
+    rgba(0, 230, 118, 0.94) 65%,
+    #34d399 86%,
+    #ecfdf5 100%
   );
-  box-shadow: 0 2px 9px rgba(0, 255, 102, 0.52);
+  box-shadow: 0 3px 12px rgba(0, 255, 102, 0.58);
 }
 
-/* Agudos (Derecha): Verde Menta / Esmeralda Fino */
+/* Agudos (Derecha): Verde Menta / Esmeralda Fino con destello en picos */
 .hud-spec-bar.band-treble {
   background: linear-gradient(
     180deg,
-    rgba(0, 255, 102, 0.9) 0%,
-    rgba(52, 211, 153, 0.78) 65%,
-    rgba(110, 231, 183, 0.95) 100%
+    rgba(0, 255, 102, 0.85) 0%,
+    rgba(52, 211, 153, 0.88) 64%,
+    #6ee7b7 86%,
+    #d1fae5 100%
   );
-  box-shadow: 0 2px 6px rgba(0, 255, 102, 0.36);
+  box-shadow: 0 3px 9px rgba(0, 255, 102, 0.44);
 }
 
 /* ============================================================
