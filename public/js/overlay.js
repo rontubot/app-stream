@@ -2594,7 +2594,10 @@ socket.on('master-mute-changed', () => {
 // ============================================================
 const HUD_SPECTRUM_BAR_COUNT = 54; // 18 Bajos (Izq) + 18 Medios (Centro) + 18 Agudos (Der)
 const hudSpectrumBarEls = [];
+const sceneSpectrumBarEls = [];
+const sceneSpectrumBarsContainer = document.getElementById('scene-spectrum-bars');
 const hudSpectrumBarValues = new Float32Array(HUD_SPECTRUM_BAR_COUNT);
+const sceneSpectrumBarValues = new Float32Array(HUD_SPECTRUM_BAR_COUNT);
 const hudSpectrumSlowEnv = new Float32Array(HUD_SPECTRUM_BAR_COUNT);
 const hudSpectrumContour = new Float32Array(HUD_SPECTRUM_BAR_COUNT);
 
@@ -2604,22 +2607,39 @@ let obsSpectrumDataArray = null;
 let isObsAudioConnectedToSpectrum = false;
 
 function initHudSpectrumDomBars() {
-  if (!hudSpectrumBarsContainer) return;
-  hudSpectrumBarsContainer.innerHTML = '';
-  hudSpectrumBarEls.length = 0;
+  if (hudSpectrumBarsContainer) {
+    hudSpectrumBarsContainer.innerHTML = '';
+    hudSpectrumBarEls.length = 0;
+  }
+  if (sceneSpectrumBarsContainer) {
+    sceneSpectrumBarsContainer.innerHTML = '';
+    sceneSpectrumBarEls.length = 0;
+  }
 
   for (let i = 0; i < HUD_SPECTRUM_BAR_COUNT; i++) {
-    const bar = document.createElement('span');
     let bandClass = 'band-mid';
     if (i < 18) {
       bandClass = 'band-bass';
     } else if (i >= 36) {
       bandClass = 'band-treble';
     }
-    bar.className = `hud-spec-bar ${bandClass}`;
-    hudSpectrumBarsContainer.appendChild(bar);
-    hudSpectrumBarEls.push(bar);
+
+    if (hudSpectrumBarsContainer) {
+      const bar = document.createElement('span');
+      bar.className = `hud-spec-bar ${bandClass}`;
+      hudSpectrumBarsContainer.appendChild(bar);
+      hudSpectrumBarEls.push(bar);
+    }
+
+    if (sceneSpectrumBarsContainer) {
+      const sceneBar = document.createElement('span');
+      sceneBar.className = `hud-spec-bar ${bandClass}`;
+      sceneSpectrumBarsContainer.appendChild(sceneBar);
+      sceneSpectrumBarEls.push(sceneBar);
+    }
+
     hudSpectrumBarValues[i] = 0.06;
+    sceneSpectrumBarValues[i] = 0.14;
     hudSpectrumSlowEnv[i] = 0.15;
     // Perfil de silueta con picos y valles naturales para que las barras vecinas nunca se vean planas
     const notch = 0.72 + 0.36 * Math.abs(Math.sin(i * 1.37)) + 0.18 * Math.cos(i * 2.71);
@@ -2703,10 +2723,24 @@ function shapeDynamicPeakLevel(barIdx, rawVal, gateFloor, exponent, transientMul
   return Math.max(0.06, Math.min(1.0, 0.06 + combined * 0.94));
 }
 
+function computeIdleSampleLoopLevel(i, t) {
+  // Loop de muestra continuo y elegante para las pantallas de carga cuando no hay música sonando
+  if (i < 18) {
+    const bassWave = Math.pow(Math.max(0, Math.sin(t * 4.4 - i * 0.36) * 0.65 + Math.cos(t * 2.3 + i * 0.22) * 0.35), 2.1);
+    return 0.08 + Math.min(0.84, bassWave * 0.85 * hudSpectrumContour[i]);
+  }
+  if (i < 36) {
+    const midWave = Math.pow(Math.abs(Math.sin(t * 5.6 + i * 0.45) * Math.cos(t * 3.1 - i * 0.28)), 1.9);
+    return 0.08 + Math.min(0.86, midWave * 0.88 * hudSpectrumContour[i]);
+  }
+  const trebleWave = Math.pow(Math.abs(Math.sin(t * 7.2 + i * 0.62) * Math.sin(t * 3.9 - i * 0.34)), 2.0);
+  return 0.08 + Math.min(0.80, trebleWave * 0.82 * hudSpectrumContour[i]);
+}
+
 function renderHudSpectrumFrame(nowMs) {
   requestAnimationFrame(renderHudSpectrumFrame);
 
-  if (!hudBottomSpectrum || hudSpectrumBarEls.length === 0) return;
+  if (hudSpectrumBarEls.length === 0 && sceneSpectrumBarEls.length === 0) return;
 
   const isMusicActive = !!(
     currentObsMusicState &&
@@ -2715,9 +2749,9 @@ function renderHudSpectrumFrame(nowMs) {
     (isOverlayEmbeddedPreview || (obsMusicAudio && !obsMusicAudio.paused))
   );
 
-  hudBottomSpectrum.classList.toggle('is-playing', isMusicActive && isTopHudSpectrumEnabled);
-
-  if (!isTopHudSpectrumEnabled) return;
+  if (hudBottomSpectrum) {
+    hudBottomSpectrum.classList.toggle('is-playing', isMusicActive && isTopHudSpectrumEnabled);
+  }
 
   let hasLiveFftSignal = false;
   if (isMusicActive && obsSpectrumAnalyser && obsSpectrumDataArray && obsSpectrumAudioCtx && obsSpectrumAudioCtx.state === 'running') {
@@ -2771,16 +2805,33 @@ function renderHudSpectrumFrame(nowMs) {
       }
     }
 
-    // Ataque y caída de alta velocidad: bajan de golpe en cada pico (0.82) y vuelven a subir rápido (0.48)
-    const currentVal = hudSpectrumBarValues[i];
-    const speed = targetLevel > currentVal ? 0.82 : 0.48;
-    const nextVal = currentVal + (targetLevel - currentVal) * speed;
-    hudSpectrumBarValues[i] = nextVal;
+    // 1. Actualizar barras del HUD Superior (si está activado)
+    if (isTopHudSpectrumEnabled && hudSpectrumBarEls[i]) {
+      const currentVal = hudSpectrumBarValues[i];
+      const speed = targetLevel > currentVal ? 0.82 : 0.48;
+      const nextVal = currentVal + (targetLevel - currentVal) * speed;
+      hudSpectrumBarValues[i] = nextVal;
 
-    const el = hudSpectrumBarEls[i];
-    if (el) {
+      const el = hudSpectrumBarEls[i];
       el.style.transform = `scaleY(${nextVal.toFixed(3)})`;
       el.style.opacity = (0.38 + Math.min(0.62, nextVal * 0.85)).toFixed(2);
+    }
+
+    // 2. Actualizar barras en las Pantallas de Carga (#scene-visualizer):
+    //    - Si hay música reproduciéndose, usa exactamente el mismo espectro real (targetLevel) con ataque/subida rápida
+    //    - Si NO se está reproduciendo nada, ejecuta el loop de muestra continuo
+    if (sceneSpectrumBarEls[i]) {
+      const sceneTarget = isMusicActive ? targetLevel : computeIdleSampleLoopLevel(i, t);
+      const currSceneVal = sceneSpectrumBarValues[i];
+      const sceneSpeed = isMusicActive
+        ? (sceneTarget > currSceneVal ? 0.82 : 0.48)
+        : (sceneTarget > currSceneVal ? 0.35 : 0.25);
+      const nextSceneVal = currSceneVal + (sceneTarget - currSceneVal) * sceneSpeed;
+      sceneSpectrumBarValues[i] = nextSceneVal;
+
+      const sceneElBar = sceneSpectrumBarEls[i];
+      sceneElBar.style.transform = `scaleY(${nextSceneVal.toFixed(3)})`;
+      sceneElBar.style.opacity = (0.45 + Math.min(0.55, nextSceneVal * 0.85)).toFixed(2);
     }
   }
 }

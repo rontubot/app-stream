@@ -8,7 +8,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
   <link rel="icon" type="image/png" sizes="192x192" href="/assets/favicon-192.png">
   <link rel="apple-touch-icon" href="/assets/favicon-192.png">
-  <link rel="stylesheet" href="/css/overlay.css?v=20261129b">
+  <link rel="stylesheet" href="/css/overlay.css?v=20261129c">
   <link rel="stylesheet" href="/css/multicam.css">
 </head>
 <body>
@@ -168,15 +168,10 @@
           <p class="scene-subtitle" id="scene-subtitle">Breve pausa comercial • Enseguida regresamos</p>
         </div>
 
-        <div class="scene-visualizer" id="scene-visualizer">
-          <span class="bar bar-1"></span>
-          <span class="bar bar-2"></span>
-          <span class="bar bar-3"></span>
-          <span class="bar bar-4"></span>
-          <span class="bar bar-5"></span>
-          <span class="bar bar-6"></span>
-          <span class="bar bar-7"></span>
-          <span class="bar bar-8"></span>
+        <!-- Espectro Musical en Pantallas de Carga (Tiempo real con la música o Loop de Muestra si está en pausa) -->
+        <div class="scene-visualizer scene-spectrum-visualizer" id="scene-visualizer">
+          <div class="hud-spectrum-top-rail"></div>
+          <div id="scene-spectrum-bars" class="hud-spectrum-bars scene-spectrum-bars"></div>
         </div>
 
         <!-- BARRA COMPACTA INFERIOR DE EVENTO Y CONTADOR (COMPLEMENTA LA ESCENA SIN TAPARLA) -->

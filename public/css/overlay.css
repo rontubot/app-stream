@@ -635,36 +635,27 @@ html, body {
   margin-bottom: 25px;
 }
 
-/* Barras visualizer */
-.scene-visualizer {
+/* Espectro Musical en Pantallas de Carga / Espera (Bajos • Medios • Agudos apuntando hacia abajo) */
+.scene-visualizer.scene-spectrum-visualizer {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 30px;
+  justify-content: flex-start;
+  width: 560px;
+  max-width: 88vw;
+  height: 42px;
+  margin: 4px auto 0 auto;
+  position: relative;
+  pointer-events: none;
 }
 
-.scene-visualizer .bar {
-  width: 5px;
-  height: 6px;
-  background: #00ff66;
-  border-radius: 3px;
-  box-shadow: 0 0 8px rgba(0, 255, 102, 0.8);
-  animation: eqBounce 1.2s ease-in-out infinite alternate;
+.scene-spectrum-visualizer .scene-spectrum-bars {
+  height: 38px;
+  gap: 3.5px;
 }
 
-.scene-visualizer .bar-1 { animation-delay: 0.1s; }
-.scene-visualizer .bar-2 { animation-delay: 0.3s; }
-.scene-visualizer .bar-3 { animation-delay: 0.5s; }
-.scene-visualizer .bar-4 { animation-delay: 0.2s; }
-.scene-visualizer .bar-5 { animation-delay: 0.4s; }
-.scene-visualizer .bar-6 { animation-delay: 0.6s; }
-.scene-visualizer .bar-7 { animation-delay: 0.25s; }
-.scene-visualizer .bar-8 { animation-delay: 0.45s; }
-
-@keyframes eqBounce {
-  0% { height: 4px; opacity: 0.4; }
-  100% { height: 26px; opacity: 1; }
+.scene-spectrum-visualizer .hud-spec-bar {
+  height: 36px;
 }
 
 /* ============================================================
