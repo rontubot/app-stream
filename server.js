@@ -2750,7 +2750,7 @@ async function downloadYouTubeThumbnailToUploads(videoId) {
   return '';
 }
 
-// Motor 1: Extracción directa desde YouTube Innertube (ANDROID_VR / IOS / ANDROID_TESTSUITE) con descarga por bloques Range
+// Motor 1: Extracción directa desde YouTube Innertube (ANDROID_VR / TVHTML5_SIMPLY_EMBEDDED_PLAYER / IOS)
 async function tryDownloadViaYouTubeInnertube(videoId) {
   const clients = [
     {
@@ -2772,20 +2772,36 @@ async function tryDownloadViaYouTubeInnertube(videoId) {
       clientId: '28'
     },
     {
+      name: 'TV_EMBEDDED',
+      context: {
+        client: {
+          clientName: 'TVHTML5_SIMPLY_EMBEDDED_PLAYER',
+          clientVersion: '2.0',
+          hl: 'es',
+          gl: 'US'
+        },
+        thirdParty: {
+          embedUrl: 'https://www.youtube.com/'
+        }
+      },
+      userAgent: 'Mozilla/5.0 (PlayStation; PlayStation 4/12.00) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.4 Safari/605.1.15',
+      clientId: '85'
+    },
+    {
       name: 'IOS',
       context: {
         client: {
           clientName: 'IOS',
-          clientVersion: '19.45.4',
+          clientVersion: '20.03.02',
           deviceMake: 'Apple',
           deviceModel: 'iPhone16,2',
           osName: 'iPhone',
-          osVersion: '18.1.0.22B83',
+          osVersion: '18.2.1.22C161',
           hl: 'es',
           gl: 'US'
         }
       },
-      userAgent: 'com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)',
+      userAgent: 'com.google.ios.youtube/20.03.02 (iPhone16,2; U; CPU iOS 18_2_1 like Mac OS X;)',
       clientId: '5'
     }
   ];
@@ -2798,8 +2814,7 @@ async function tryDownloadViaYouTubeInnertube(videoId) {
           'Content-Type': 'application/json',
           'User-Agent': clientCfg.userAgent,
           'X-YouTube-Client-Name': clientCfg.clientId,
-          'X-YouTube-Client-Version': clientCfg.context.client.clientVersion,
-          'Origin': 'https://www.youtube.com'
+          'X-YouTube-Client-Version': clientCfg.context.client.clientVersion
         },
         body: JSON.stringify({
           videoId,
@@ -2807,7 +2822,7 @@ async function tryDownloadViaYouTubeInnertube(videoId) {
           contentCheckOk: true,
           racyCheckOk: true
         }),
-        signal: AbortSignal.timeout(12000)
+        signal: AbortSignal.timeout(10000)
       });
 
       if (!playerRes.ok) continue;
@@ -2842,7 +2857,7 @@ async function tryDownloadViaYouTubeInnertube(videoId) {
       const ext = isMp4 ? '.m4a' : '.webm';
       const mimeType = isMp4 ? 'audio/mp4' : 'audio/webm';
 
-      // Descargar por bloques Range de 2MB para máxima velocidad sin throttling de YouTube
+      // Descargar por bloques HTTP Range de 2MB para máxima velocidad sin throttling
       const chunks = [];
       let downloaded = 0;
 
@@ -2850,18 +2865,22 @@ async function tryDownloadViaYouTubeInnertube(videoId) {
         const chunkSize = 2 * 1024 * 1024;
         while (downloaded < totalBytes) {
           const end = Math.min(downloaded + chunkSize - 1, totalBytes - 1);
-          const rangeUrl = chosen.url.includes('range=')
-            ? chosen.url
-            : `${chosen.url}&range=${downloaded}-${end}`;
-          const chunkRes = await fetch(rangeUrl, {
-            headers: { 'User-Agent': clientCfg.userAgent },
+          const chunkRes = await fetch(chosen.url, {
+            headers: {
+              'User-Agent': clientCfg.userAgent,
+              'Range': `bytes=${downloaded}-${end}`
+            },
             signal: AbortSignal.timeout(20000)
           });
-          if (!chunkRes.ok) throw new Error(`HTTP ${chunkRes.status} en bloque de audio`);
+          if (!chunkRes.ok && chunkRes.status !== 206) {
+            throw new Error(`HTTP ${chunkRes.status} en bloque de audio`);
+          }
           const buf = Buffer.from(await chunkRes.arrayBuffer());
           if (buf.length === 0) break;
           chunks.push(buf);
           downloaded += buf.length;
+          // Si el servidor devolvió el archivo completo de una sola vez (HTTP 200), terminar
+          if (chunkRes.status === 200 && buf.length >= totalBytes * 0.9) break;
         }
       } else {
         const directRes = await fetch(chosen.url, {
@@ -2891,134 +2910,206 @@ async function tryDownloadViaYouTubeInnertube(videoId) {
   return null;
 }
 
-// Motor 2A: Convertidor Cloud MP3 (Oceansaver / Loader.to API - ideal para servidores en la nube como Railway)
-async function tryDownloadViaOceanSaverMp3(videoId) {
-  try {
-    const ytUrl = `https://www.youtube.com/watch?v=${videoId}`;
-    const initUrl = `https://p.oceansaver.in/ajax/download.php?format=mp3&url=${encodeURIComponent(ytUrl)}&api=dfcb6d76f2f6a9894gjkege8a4ab232222`;
-    const initRes = await fetch(initUrl, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-        'Referer': 'https://loader.to/'
-      },
-      signal: AbortSignal.timeout(12000)
-    });
-    if (!initRes.ok) return null;
-    const initData = await initRes.json();
-    if (!initData || !initData.success || !initData.id) return null;
+// Motor 2: Convertidor Cloud MP3 p.savenow.to (Loader.to Cluster con copyright=0 - salta restricciones de copyright, edad y bloqueo de IP en Railway)
+async function tryDownloadViaSaveNowMp3(videoId) {
+  const formatsToTry = [
+    { fmt: 'mp3', ext: '.mp3', mime: 'audio/mpeg' },
+    { fmt: 'm4a', ext: '.m4a', mime: 'audio/mp4' }
+  ];
 
-    const jobId = initData.id;
-    let downloadUrl = '';
-
-    for (let attempt = 0; attempt < 22; attempt++) {
-      await new Promise(r => setTimeout(r, 1400));
-      const progRes = await fetch(`https://p.oceansaver.in/ajax/progress.php?id=${encodeURIComponent(jobId)}`, {
-        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
-        signal: AbortSignal.timeout(10000)
+  for (const fmtCfg of formatsToTry) {
+    try {
+      const ytUrl = `https://www.youtube.com/watch?v=${videoId}`;
+      const initUrl = `https://p.savenow.to/ajax/download.php?copyright=0&format=${fmtCfg.fmt}&url=${encodeURIComponent(ytUrl)}&api=dfcb6d76f2f6a9894gjkege8a4ab232222`;
+      const initRes = await fetch(initUrl, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+          'Referer': 'https://en.loader.to/',
+          'Origin': 'https://en.loader.to'
+        },
+        signal: AbortSignal.timeout(15000)
       });
-      if (!progRes.ok) continue;
-      const progData = await progRes.json();
-      if (progData && progData.success === 1 && progData.download_url) {
-        downloadUrl = progData.download_url;
-        break;
-      }
-      if (progData && progData.text && /error|fail/i.test(progData.text)) {
-        break;
-      }
-    }
+      if (!initRes.ok) continue;
+      const initData = await initRes.json();
+      if (!initData || !initData.success || !initData.id) continue;
 
-    if (!downloadUrl) return null;
+      const jobId = initData.id;
+      const progressBaseUrl = initData.progress_url || `https://p.savenow.to/ajax/progress.php?id=${encodeURIComponent(jobId)}`;
+      let downloadUrl = '';
+      let zeroProgressCount = 0;
 
-    const fileRes = await fetch(downloadUrl, {
-      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
-      signal: AbortSignal.timeout(45000)
-    });
-    if (!fileRes.ok) return null;
-    const buf = Buffer.from(await fileRes.arrayBuffer());
-    if (buf.length > 15000) {
-      return {
-        buffer: buf,
-        ext: '.mp3',
-        mimeType: 'audio/mpeg',
-        duration: 0,
-        rawTitle: initData.title || '',
-        rawAuthor: '',
-        engine: 'oceansaver-mp3'
-      };
+      for (let attempt = 0; attempt < 36; attempt++) {
+        await new Promise(r => setTimeout(r, 1300));
+        const pUrl = progressBaseUrl.includes('?') ? progressBaseUrl : `${progressBaseUrl}?id=${encodeURIComponent(jobId)}`;
+        const progRes = await fetch(pUrl, {
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+            'Referer': 'https://en.loader.to/',
+            'Origin': 'https://en.loader.to'
+          },
+          signal: AbortSignal.timeout(10000)
+        });
+        if (!progRes.ok) continue;
+        const progData = await progRes.json();
+
+        if (progData && progData.download_url && Number(progData.success) === 1) {
+          downloadUrl = progData.download_url;
+          break;
+        }
+
+        // Si el servidor reporta error explícito o no avanza de 0 tras varios intentos en un ID inválido
+        const txt = String(progData?.text || '').toLowerCase();
+        if (Number(progData?.success) < 0 || txt === 'error' || txt.includes('no file') || txt.includes('unavailable')) {
+          break;
+        }
+        if (Number(progData?.progress) === 0 && !initData.title && !initData.info?.title) {
+          zeroProgressCount++;
+          if (zeroProgressCount >= 8) break;
+        }
+      }
+
+      if (!downloadUrl) continue;
+
+      const fileRes = await fetch(downloadUrl, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+          'Referer': 'https://en.loader.to/'
+        },
+        signal: AbortSignal.timeout(60000)
+      });
+      if (!fileRes.ok) continue;
+      const buf = Buffer.from(await fileRes.arrayBuffer());
+      if (buf.length > 15000) {
+        return {
+          buffer: buf,
+          ext: fmtCfg.ext,
+          mimeType: fmtCfg.mime,
+          duration: 0,
+          rawTitle: initData.info?.title || initData.title || '',
+          rawAuthor: '',
+          engine: `savenow-${fmtCfg.fmt}`
+        };
+      }
+    } catch (err) {
+      console.warn(`[YouTube MP3] SaveNow (${fmtCfg.fmt}) falló:`, err.message);
     }
-  } catch (err) {
-    console.warn('[YouTube MP3] OceanSaver falló:', err.message);
   }
   return null;
 }
 
-// Motor 2B: Convertidor Cloud MP3 FabDL API
-async function tryDownloadViaFabDlMp3(videoId) {
+// Motor 3: Binario autónomo yt-dlp (se auto-descarga en data/bin/ si hace falta en Windows o Linux/Railway)
+let ytDlpBinaryPathPromise = null;
+
+async function ensureYtDlpBinary() {
+  if (ytDlpBinaryPathPromise) return ytDlpBinaryPathPromise;
+
+  ytDlpBinaryPathPromise = (async () => {
+    const { execFile } = require('child_process');
+    const isWin = process.platform === 'win32';
+    const binDir = path.join(DATA_DIR, 'bin');
+    const localBinPath = path.join(binDir, isWin ? 'yt-dlp.exe' : 'yt-dlp');
+
+    if (fs.existsSync(localBinPath)) {
+      try {
+        if (!isWin) fs.chmodSync(localBinPath, 0o755);
+        return localBinPath;
+      } catch (e) {}
+    }
+
+    // Verificar si ya está en el PATH del sistema
+    const inSystemPath = await new Promise((resolve) => {
+      execFile(isWin ? 'yt-dlp.exe' : 'yt-dlp', ['--version'], { timeout: 4000 }, (err) => {
+        resolve(!err);
+      });
+    });
+    if (inSystemPath) return isWin ? 'yt-dlp.exe' : 'yt-dlp';
+
+    // Auto-descargar el binario oficial standalone de GitHub Releases (Windows o Linux x64 para Railway)
+    const releaseAsset = isWin
+      ? 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe'
+      : (process.platform === 'darwin'
+          ? 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos'
+          : 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux');
+
+    try {
+      console.log(`[YouTube MP3] Descargando motor autónomo yt-dlp (${process.platform})...`);
+      fs.mkdirSync(binDir, { recursive: true });
+      const res = await fetch(releaseAsset, {
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+        signal: AbortSignal.timeout(45000)
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.length < 1000000) throw new Error('Binario incompleto');
+      fs.writeFileSync(localBinPath, buf);
+      if (!isWin) fs.chmodSync(localBinPath, 0o755);
+      console.log(`[YouTube MP3] ✅ Motor yt-dlp listo en ${localBinPath}`);
+      return localBinPath;
+    } catch (e) {
+      console.warn('[YouTube MP3] No se pudo auto-descargar yt-dlp:', e.message);
+      ytDlpBinaryPathPromise = null;
+      return null;
+    }
+  })();
+
+  return ytDlpBinaryPathPromise;
+}
+
+async function tryDownloadViaYtDlpBinary(videoId) {
   try {
+    const binPath = await ensureYtDlpBinary();
+    if (!binPath) return null;
+
+    const { execFile } = require('child_process');
+    const tmpBase = path.join(DATA_DIR, `tmp-yt-${Date.now()}-${videoId}`);
     const ytUrl = `https://www.youtube.com/watch?v=${videoId}`;
-    const getRes = await fetch(`https://api.fabdl.com/youtube/get?url=${encodeURIComponent(ytUrl)}`, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
-        'Accept': 'application/json'
-      },
-      signal: AbortSignal.timeout(10000)
-    });
-    if (!getRes.ok) return null;
-    const getJson = await getRes.json();
-    const resObj = getJson && getJson.result;
-    if (!resObj || !resObj.id || !resObj.gid) return null;
 
-    const taskRes = await fetch(`https://api.fabdl.com/youtube/mp3-convert-task/${encodeURIComponent(resObj.gid)}/${encodeURIComponent(resObj.id)}`, {
-      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
-      signal: AbortSignal.timeout(15000)
-    });
-    if (!taskRes.ok) return null;
-    const taskJson = await taskRes.json();
-    let dlPath = taskJson?.result?.download_url || '';
+    const args = [
+      '--no-playlist',
+      '--no-check-certificates',
+      '--geo-bypass',
+      '--age-limit', '99',
+      '--no-warnings',
+      '--extractor-args', 'youtube:player_client=default,tv_embedded,android_vr,mweb',
+      '-f', 'bestaudio[ext=m4a]/bestaudio[ext=mp3]/bestaudio',
+      '-o', `${tmpBase}.%(ext)s`,
+      ytUrl
+    ];
 
-    if (!dlPath && taskJson?.result?.tid) {
-      const tid = taskJson.result.tid;
-      for (let i = 0; i < 15; i++) {
-        await new Promise(r => setTimeout(r, 1300));
-        const pRes = await fetch(`https://api.fabdl.com/youtube/mp3-convert-progress/${encodeURIComponent(tid)}`, {
-          headers: { 'User-Agent': 'Mozilla/5.0' },
-          signal: AbortSignal.timeout(8000)
-        });
-        if (!pRes.ok) continue;
-        const pJson = await pRes.json();
-        if (pJson?.result?.download_url) {
-          dlPath = pJson.result.download_url;
-          break;
+    await new Promise((resolve, reject) => {
+      execFile(binPath, args, { timeout: 60000 }, (err, stdout, stderr) => {
+        if (err) return reject(new Error(stderr || err.message));
+        resolve(stdout);
+      });
+    });
+
+    const possibleExts = ['.m4a', '.mp3', '.webm', '.opus', '.ogg'];
+    for (const ext of possibleExts) {
+      const candidatePath = `${tmpBase}${ext}`;
+      if (fs.existsSync(candidatePath)) {
+        const buf = fs.readFileSync(candidatePath);
+        try { fs.unlinkSync(candidatePath); } catch (e) {}
+        if (buf.length > 15000) {
+          const mimeType = ext === '.mp3' ? 'audio/mpeg' : (ext === '.m4a' ? 'audio/mp4' : 'audio/webm');
+          return {
+            buffer: buf,
+            ext: ext === '.opus' ? '.webm' : ext,
+            mimeType,
+            duration: 0,
+            rawTitle: '',
+            rawAuthor: '',
+            engine: 'yt-dlp-binary'
+          };
         }
       }
     }
-
-    if (!dlPath) return null;
-    const fullDlUrl = dlPath.startsWith('http') ? dlPath : `https://api.fabdl.com${dlPath}`;
-    const audioRes = await fetch(fullDlUrl, {
-      headers: { 'User-Agent': 'Mozilla/5.0' },
-      signal: AbortSignal.timeout(40000)
-    });
-    if (!audioRes.ok) return null;
-    const buf = Buffer.from(await audioRes.arrayBuffer());
-    if (buf.length > 15000) {
-      return {
-        buffer: buf,
-        ext: '.mp3',
-        mimeType: 'audio/mpeg',
-        duration: Math.round((Number(resObj.duration_ms) || 0) / 1000),
-        rawTitle: resObj.title || '',
-        rawAuthor: resObj.author || '',
-        engine: 'fabdl-mp3'
-      };
-    }
   } catch (err) {
-    console.warn('[YouTube MP3] FabDL falló:', err.message);
+    console.warn('[YouTube MP3] yt-dlp falló:', err.message);
   }
   return null;
 }
 
-// Motor 2C: Piped Audio Gateways
+// Motor 4: Piped Audio Gateways
 async function tryDownloadViaPipedGateways(videoId) {
   const gateways = [
     'https://api.piped.private.coffee',
@@ -3062,22 +3153,50 @@ async function tryDownloadViaPipedGateways(videoId) {
   return null;
 }
 
+// Ejecuta varios motores en paralelo y devuelve el primero que obtenga un audio válido (sin abortar si uno devuelve null antes)
+function raceFirstValidAudioResult(promises) {
+  return new Promise((resolve) => {
+    let pending = promises.length;
+    let settled = false;
+    if (pending === 0) return resolve(null);
+
+    promises.forEach((p) => {
+      Promise.resolve(p)
+        .then((res) => {
+          if (!settled && res && res.buffer && res.buffer.length > 15000) {
+            settled = true;
+            resolve(res);
+            return;
+          }
+          pending--;
+          if (!settled && pending === 0) {
+            resolve(null);
+          }
+        })
+        .catch(() => {
+          pending--;
+          if (!settled && pending === 0) {
+            resolve(null);
+          }
+        });
+    });
+  });
+}
+
 async function downloadYouTubeAudioMultiEngine(videoId) {
-  // 1. Intentar extracción directa de alta velocidad desde YouTube Innertube (ANDROID_VR / IOS)
-  const innertubeRes = await tryDownloadViaYouTubeInnertube(videoId);
-  if (innertubeRes) return innertubeRes;
+  // Fase 1 (En Paralelo): SaveNow Cloud MP3 (copyright=0, salta bloqueo de IP, edad y VEVO) + YouTube Innertube Direct (ANDROID_VR / TV_EMBEDDED)
+  const fastResult = await raceFirstValidAudioResult([
+    tryDownloadViaSaveNowMp3(videoId),
+    tryDownloadViaYouTubeInnertube(videoId)
+  ]);
+  if (fastResult) return fastResult;
 
-  // 2. Respaldo Cloud MP3 Converter (Oceansaver / Loader.to -> devuelve .mp3 directo incluso en IPs de nube como Railway)
-  const oceanRes = await tryDownloadViaOceanSaverMp3(videoId);
-  if (oceanRes) return oceanRes;
-
-  // 3. Respaldo Cloud MP3 Converter (FabDL)
-  const fabRes = await tryDownloadViaFabDlMp3(videoId);
-  if (fabRes) return fabRes;
-
-  // 4. Respaldo Gateways Piped
-  const pipedRes = await tryDownloadViaPipedGateways(videoId);
-  if (pipedRes) return pipedRes;
+  // Fase 2 (Respaldo Autónomo): Binario oficial yt-dlp con bypass de edad y certificados + Gateways Piped
+  const fallbackResult = await raceFirstValidAudioResult([
+    tryDownloadViaYtDlpBinary(videoId),
+    tryDownloadViaPipedGateways(videoId)
+  ]);
+  if (fallbackResult) return fallbackResult;
 
   return null;
 }

@@ -5793,6 +5793,25 @@ if (btnSubmitMusicYoutube) {
       if (musicYoutubePreviewCard) musicYoutubePreviewCard.classList.add('hidden');
       lastPreviewedYoutubeUrl = '';
 
+      // Si el motor MP3 no incluyó la duración en segundos, medirla en silencio desde los metadatos del archivo recién subido
+      if (data.track && data.track.id && data.track.url && !data.track.duration) {
+        try {
+          const probeAudio = new Audio();
+          probeAudio.preload = 'metadata';
+          probeAudio.muted = true;
+          probeAudio.volume = 0;
+          probeAudio.onloadedmetadata = () => {
+            if (Number.isFinite(probeAudio.duration) && probeAudio.duration > 0) {
+              socket.emit('music-update-track', {
+                id: data.track.id,
+                duration: Math.round(probeAudio.duration)
+              });
+            }
+          };
+          probeAudio.src = data.track.url;
+        } catch (e) {}
+      }
+
       showToast(`✅ "${data.track ? data.track.title : 'Canción'}" descargada de YouTube y agregada a la playlist`);
     } catch (err) {
       console.error('Error en convertidor YouTube a MP3:', err);
