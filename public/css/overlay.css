@@ -635,27 +635,63 @@ html, body {
   margin-bottom: 25px;
 }
 
-/* Espectro Musical en Pantallas de Carga / Espera (Bajos • Medios • Agudos apuntando hacia abajo) */
+/* Espectro Musical en Pantallas de Carga / Espera (Bajos • Medios • Agudos apuntando hacia arriba) */
 .scene-visualizer.scene-spectrum-visualizer {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: flex-end;
   width: 560px;
   max-width: 88vw;
   height: 42px;
-  margin: 4px auto 0 auto;
+  margin: 22px auto 0 auto;
   position: relative;
   pointer-events: none;
 }
 
 .scene-spectrum-visualizer .scene-spectrum-bars {
+  align-items: flex-end;
   height: 38px;
   gap: 3.5px;
 }
 
 .scene-spectrum-visualizer .hud-spec-bar {
   height: 36px;
+  border-radius: 4px 4px 0 0;
+  transform-origin: bottom center;
+}
+
+.scene-spectrum-visualizer .hud-spec-bar.band-bass {
+  background: linear-gradient(
+    0deg,
+    rgba(0, 255, 102, 0.88) 0%,
+    rgba(16, 185, 129, 0.92) 62%,
+    #00ff66 88%,
+    #d1fae5 100%
+  );
+  box-shadow: 0 -3px 10px rgba(0, 255, 102, 0.5);
+}
+
+.scene-spectrum-visualizer .hud-spec-bar.band-mid {
+  background: linear-gradient(
+    0deg,
+    rgba(0, 255, 102, 0.92) 0%,
+    rgba(0, 230, 118, 0.94) 65%,
+    #34d399 86%,
+    #ecfdf5 100%
+  );
+  box-shadow: 0 -3px 12px rgba(0, 255, 102, 0.58);
+}
+
+.scene-spectrum-visualizer .hud-spec-bar.band-treble {
+  background: linear-gradient(
+    0deg,
+    rgba(0, 255, 102, 0.85) 0%,
+    rgba(52, 211, 153, 0.88) 64%,
+    #6ee7b7 86%,
+    #d1fae5 100%
+  );
+  box-shadow: 0 -3px 9px rgba(0, 255, 102, 0.44);
 }
 
 /* ============================================================
