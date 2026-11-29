@@ -482,17 +482,19 @@ function renderEventCountdownOnScene() {
 
     sceneEventsVisibleGrid.innerHTML = visibleEvents.map((item, idx) => {
       const orderNum = idx + 1;
+      const isPrimary = idx === 0;
+      const hierarchyClass = isPrimary ? 'is-primary-event' : 'is-secondary-event';
       const targetTs = resolveEventTargetTimestamp(item);
       const dateLabel = formatEventDateLabel(item.targetDate, targetTs);
       const timeLabel = (item.targetTime || '').trim();
       const imgUrl = (item.image || '').trim();
       const hasImg = !!imgUrl;
-      const tagLabel = visibleEvents.length > 1
-        ? `EVENTO #${orderNum} • CRONOGRAMA`
-        : 'PRÓXIMO EVENTO';
+      const tagLabel = isPrimary
+        ? (visibleEvents.length > 1 ? 'PRÓXIMO EVENTO (#1)' : 'PRÓXIMO EVENTO')
+        : `SIGUIENTE EN CRONOGRAMA (#${orderNum})`;
 
       return `
-        <div class="scene-event-card ${hasImg ? '' : 'no-custom-image'}" data-event-id="${escapeOverlayHtml(item.id)}" data-target-ts="${targetTs || ''}">
+        <div class="scene-event-card ${hierarchyClass} ${hasImg ? '' : 'no-custom-image'}" data-event-id="${escapeOverlayHtml(item.id)}" data-target-ts="${targetTs || ''}">
           <div class="scene-event-shimmer"></div>
           <div class="scene-event-inner">
             <div class="scene-event-left">
