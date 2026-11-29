@@ -294,7 +294,8 @@ let liveState = {
   },
   topHud: {
     isVisible: true,
-    customText: ''
+    customText: '',
+    spectrumEnabled: true
   },
   chatOverlay: {
     isVisible: false,
@@ -448,6 +449,9 @@ function loadSettings() {
       if (data.topHud && typeof data.topHud.customText === 'string') {
         liveState.topHud.customText = data.topHud.customText;
       }
+      if (data.topHud && typeof data.topHud.spectrumEnabled === 'boolean') {
+        liveState.topHud.spectrumEnabled = data.topHud.spectrumEnabled;
+      }
       if (data.chatOverlay) {
         if (typeof data.chatOverlay.ttsEnabled === 'boolean') {
           liveState.chatOverlay.ttsEnabled = data.chatOverlay.ttsEnabled;
@@ -571,7 +575,8 @@ function getSettingsPayload() {
     },
     topHud: {
       isVisible: liveState.topHud.isVisible,
-      customText: liveState.topHud.customText
+      customText: liveState.topHud.customText,
+      spectrumEnabled: liveState.topHud.spectrumEnabled !== false
     },
     chatOverlay: {
       ttsEnabled: liveState.chatOverlay.ttsEnabled,
@@ -4410,7 +4415,7 @@ io.on('connection', async (socket) => {
     if (typeof cb === 'function') cb({ success: true, music: liveState.music });
   });
 
-  // 5.c. Overlay Superior Dinámico BirraVerde (HUD y Marquesina)
+  // 5.c. Overlay Superior Dinámico BirraVerde (HUD, Marquesina y Espectro Musical Inferior)
   socket.on('toggle-top-hud', (payload) => {
     if (!isAuthorized()) return;
     if (payload && typeof payload.isVisible === 'boolean') {
@@ -4420,6 +4425,21 @@ io.on('connection', async (socket) => {
     }
     saveSettings();
     io.emit('state-update', liveState);
+  });
+
+  socket.on('toggle-top-hud-spectrum', (payload, callback) => {
+    const cb = typeof payload === 'function' ? payload : callback;
+    if (!isAuthorized()) return;
+    if (payload && typeof payload.enabled === 'boolean') {
+      liveState.topHud.spectrumEnabled = payload.enabled;
+    } else {
+      liveState.topHud.spectrumEnabled = !(liveState.topHud.spectrumEnabled !== false);
+    }
+    saveSettings();
+    io.emit('state-update', liveState);
+    if (typeof cb === 'function') {
+      cb({ success: true, spectrumEnabled: liveState.topHud.spectrumEnabled });
+    }
   });
 
   socket.on('update-top-hud-text', (data) => {

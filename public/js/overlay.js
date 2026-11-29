@@ -701,10 +701,13 @@ const hudAlertIcon = document.getElementById('hud-alert-icon');
 const hudAlertType = document.getElementById('hud-alert-type');
 const hudAlertUser = document.getElementById('hud-alert-user');
 const hudAlertDetail = document.getElementById('hud-alert-detail');
+const hudBottomSpectrum = document.getElementById('hud-bottom-spectrum');
+const hudSpectrumBarsContainer = document.getElementById('hud-spectrum-bars');
 
 let hudTickerIndex = 0;
 let hudAlertTimeout = null;
 let isHudAlertActive = false;
+let isTopHudSpectrumEnabled = true;
 
 function updateTopHud(topHud) {
   if (!streamTopHud) return;
@@ -717,6 +720,11 @@ function updateTopHud(topHud) {
 
   if (topHud.customText && hudFeedText) {
     hudFeedText.textContent = topHud.customText;
+  }
+
+  isTopHudSpectrumEnabled = topHud.spectrumEnabled !== false;
+  if (hudBottomSpectrum) {
+    hudBottomSpectrum.classList.toggle('is-enabled', isTopHudSpectrumEnabled);
   }
 }
 
@@ -2579,5 +2587,185 @@ function updateOverlayMusicFromState(music) {
 socket.on('master-mute-changed', () => {
   setTimeout(applyObsMusicVolume, 20);
 });
+
+// ============================================================
+// ESPECTRO MUSICAL EN TIEMPO REAL BAJO EL HUD SUPERIOR (BAJOS • MEDIOS • AGUDOS)
+// ============================================================
+const HUD_SPECTRUM_BAR_COUNT = 54; // 18 Bajos (Izq) + 18 Medios (Centro) + 18 Agudos (Der)
+const hudSpectrumBarEls = [];
+const hudSpectrumBarValues = new Float32Array(HUD_SPECTRUM_BAR_COUNT);
+
+let obsSpectrumAudioCtx = null;
+let obsSpectrumAnalyser = null;
+let obsSpectrumDataArray = null;
+let isObsAudioConnectedToSpectrum = false;
+
+function initHudSpectrumDomBars() {
+  if (!hudSpectrumBarsContainer) return;
+  hudSpectrumBarsContainer.innerHTML = '';
+  hudSpectrumBarEls.length = 0;
+
+  for (let i = 0; i < HUD_SPECTRUM_BAR_COUNT; i++) {
+    const bar = document.createElement('span');
+    let bandClass = 'band-mid';
+    if (i < 18) {
+      bandClass = 'band-bass';
+    } else if (i >= 36) {
+      bandClass = 'band-treble';
+    }
+    bar.className = `hud-spec-bar ${bandClass}`;
+    hudSpectrumBarsContainer.appendChild(bar);
+    hudSpectrumBarEls.push(bar);
+    hudSpectrumBarValues[i] = 0.11;
+  }
+}
+
+function ensureObsMusicSpectrumAnalyser() {
+  if (isOverlayEmbeddedPreview || !obsMusicAudio) return;
+  if (isObsAudioConnectedToSpectrum) {
+    if (obsSpectrumAudioCtx && obsSpectrumAudioCtx.state === 'suspended') {
+      obsSpectrumAudioCtx.resume().catch(() => {});
+    }
+    return;
+  }
+
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+
+    obsSpectrumAudioCtx = new AudioCtx();
+    obsSpectrumAnalyser = obsSpectrumAudioCtx.createAnalyser();
+    obsSpectrumAnalyser.fftSize = 256; // 128 bins de frecuencia (Bajos, Medios y Agudos)
+    obsSpectrumAnalyser.smoothingTimeConstant = 0.78;
+    obsSpectrumDataArray = new Uint8Array(obsSpectrumAnalyser.frequencyBinCount);
+
+    const sourceNode = obsSpectrumAudioCtx.createMediaElementSource(obsMusicAudio);
+    sourceNode.connect(obsSpectrumAnalyser);
+    obsSpectrumAnalyser.connect(obsSpectrumAudioCtx.destination);
+    isObsAudioConnectedToSpectrum = true;
+
+    if (obsSpectrumAudioCtx.state === 'suspended') {
+      obsSpectrumAudioCtx.resume().catch(() => {});
+    }
+  } catch (err) {
+    console.warn('[Overlay Spectrum] No se pudo inicializar AnalyserNode:', err.message);
+  }
+}
+
+if (obsMusicAudio && !isOverlayEmbeddedPreview) {
+  obsMusicAudio.addEventListener('play', () => {
+    ensureObsMusicSpectrumAnalyser();
+  });
+}
+
+['click', 'pointerdown', 'keydown', 'touchstart'].forEach((evtName) => {
+  window.addEventListener(evtName, () => {
+    if (obsSpectrumAudioCtx && obsSpectrumAudioCtx.state === 'suspended') {
+      obsSpectrumAudioCtx.resume().catch(() => {});
+    }
+  }, { passive: true });
+});
+
+function sampleFrequencyBandRange(dataArr, startBin, endBin, gain = 1.0) {
+  if (!dataArr || dataArr.length === 0) return 0;
+  const s = Math.max(0, Math.min(dataArr.length - 1, Math.floor(startBin)));
+  const e = Math.max(s, Math.min(dataArr.length - 1, Math.ceil(endBin)));
+  let sum = 0;
+  let count = 0;
+  for (let b = s; b <= e; b++) {
+    sum += dataArr[b];
+    count++;
+  }
+  const avg = count > 0 ? (sum / count) / 255 : 0;
+  return Math.min(1, avg * gain);
+}
+
+function renderHudSpectrumFrame(nowMs) {
+  requestAnimationFrame(renderHudSpectrumFrame);
+
+  if (!hudBottomSpectrum || hudSpectrumBarEls.length === 0) return;
+
+  const isMusicActive = !!(
+    currentObsMusicState &&
+    currentObsMusicState.isPlaying &&
+    !isObsMusicEffectivelyMuted() &&
+    (isOverlayEmbeddedPreview || (obsMusicAudio && !obsMusicAudio.paused))
+  );
+
+  hudBottomSpectrum.classList.toggle('is-playing', isMusicActive && isTopHudSpectrumEnabled);
+
+  if (!isTopHudSpectrumEnabled) return;
+
+  let hasLiveFftSignal = false;
+  if (isMusicActive && obsSpectrumAnalyser && obsSpectrumDataArray && obsSpectrumAudioCtx && obsSpectrumAudioCtx.state === 'running') {
+    obsSpectrumAnalyser.getByteFrequencyData(obsSpectrumDataArray);
+    for (let k = 1; k < 48; k++) {
+      if (obsSpectrumDataArray[k] > 3) {
+        hasLiveFftSignal = true;
+        break;
+      }
+    }
+  }
+
+  const t = (nowMs || performance.now()) * 0.001;
+
+  for (let i = 0; i < HUD_SPECTRUM_BAR_COUNT; i++) {
+    let targetLevel = 0.11;
+
+    if (isMusicActive) {
+      if (hasLiveFftSignal) {
+        // Mapeo real de frecuencias del tema que se reproduce:
+        // 0..17  -> BAJOS  (Sub-grave y bombo/bajo: bins 1 a 9, ~20 Hz - 380 Hz)
+        // 18..35 -> MEDIOS (Voces, guitarras, sintes: bins 10 a 42, ~380 Hz - 3.6 kHz)
+        // 36..53 -> AGUDOS (Hi-hats, platillos, brillo: bins 43 a 96, ~3.6 kHz - 16 kHz)
+        if (i < 18) {
+          const norm = i / 17;
+          const binPos = 1 + norm * 8;
+          const raw = sampleFrequencyBandRange(obsSpectrumDataArray, binPos, binPos + 1.2, 1.05);
+          // Curva sutil para que los bajos tengan pegada limpia sin saturar
+          targetLevel = 0.12 + Math.pow(raw, 1.15) * 0.88;
+        } else if (i < 36) {
+          const norm = (i - 18) / 17;
+          const binPos = 10 + norm * 31;
+          const raw = sampleFrequencyBandRange(obsSpectrumDataArray, binPos, binPos + 2.0, 1.28);
+          targetLevel = 0.12 + Math.pow(raw, 1.05) * 0.86;
+        } else {
+          const norm = (i - 36) / 17;
+          const binPos = 43 + norm * 52;
+          const raw = sampleFrequencyBandRange(obsSpectrumDataArray, binPos, binPos + 3.2, 1.55);
+          targetLevel = 0.12 + Math.pow(raw, 0.95) * 0.84;
+        }
+      } else {
+        // Simulación rítmica armónica cuando se previsualiza en el mini-monitor (?preview=1)
+        if (i < 18) {
+          const pulse = Math.max(0, Math.sin(t * 7.2 - i * 0.18) * 0.55 + Math.sin(t * 3.6) * 0.45);
+          targetLevel = 0.15 + pulse * 0.72;
+        } else if (i < 36) {
+          const wave = Math.abs(Math.sin(t * 9.5 + i * 0.35) * Math.cos(t * 4.2 - i * 0.15));
+          targetLevel = 0.14 + wave * 0.68;
+        } else {
+          const shimmer = Math.abs(Math.sin(t * 14.0 + i * 0.55) * Math.sin(t * 6.3 + i * 0.25));
+          targetLevel = 0.13 + shimmer * 0.58;
+        }
+      }
+    }
+
+    // Suavizado ataque rápido / caída elegante
+    const currentVal = hudSpectrumBarValues[i];
+    const smoothing = targetLevel > currentVal ? 0.36 : 0.16;
+    const nextVal = currentVal + (targetLevel - currentVal) * smoothing;
+    hudSpectrumBarValues[i] = nextVal;
+
+    const el = hudSpectrumBarEls[i];
+    if (el) {
+      el.style.transform = `scaleY(${nextVal.toFixed(3)})`;
+      el.style.opacity = (0.45 + Math.min(0.55, nextVal * 0.65)).toFixed(2);
+    }
+  }
+}
+
+initHudSpectrumDomBars();
+requestAnimationFrame(renderHudSpectrumFrame);
+
 
 
