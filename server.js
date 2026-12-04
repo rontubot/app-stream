@@ -4624,8 +4624,24 @@ io.on('connection', async (socket) => {
 
   socket.on('trigger-hud-alert', (alertData) => {
     if (!isAuthorized()) return;
-    // alertData: { type: 'follow'|'donation'|'comment', user, detail, amount }
-    io.emit('hud-alert', alertData);
+    // alertData: { type: 'follow'|'donation'|'comment'|'subscription'|'gifted_sub'|'raid', user, detail, amount }
+    const enriched = { ...(alertData || {}) };
+    const type = String(enriched.type || 'follow').toLowerCase();
+    if (['follow', 'donation', 'subscription', 'gifted_sub', 'raid', 'reward'].includes(type)) {
+      const style = (liveState.chatOverlay && liveState.chatOverlay.ttsStyle) || 'equipo';
+      enriched.rawTtsPhrase = enriched.rawTtsPhrase || buildKickAlertThankYouPhrase({
+        actionType: type,
+        targetUser: enriched.user || 'un espectador',
+        amount: enriched.amount || '',
+        detail: enriched.detail || '',
+        style
+      });
+      enriched.speakOnHudAlert = enriched.tts !== false && liveState.chatOverlay.ttsEnabled !== false;
+      enriched.ttsRate = liveState.chatOverlay.ttsRate || 0.93;
+      enriched.ttsPitch = liveState.chatOverlay.ttsPitch || 0.82;
+      enriched.ttsVoiceName = liveState.chatOverlay.ttsVoiceName || '';
+    }
+    io.emit('hud-alert', enriched);
   });
 
   // 5.c.2. Contador de Próximo Evento en Pantallas de Espera
@@ -4661,21 +4677,24 @@ io.on('connection', async (socket) => {
     // data: { user: '@...', text: '...', tts: boolean }
     if (!data || !data.text) return;
 
-    let cleanText = data.text.trim();
+    let cleanText = String(data.text).trim();
     const prefix = liveState.chatOverlay.commandPrefix || '!anuncio';
     if (cleanText.toLowerCase().startsWith(prefix.toLowerCase())) {
       cleanText = cleanText.slice(prefix.length).trim();
     }
+    if (!cleanText) return;
 
     const payload = {
       user: data.user || '@espectador',
       text: cleanText,
       prefix: prefix,
       tts: typeof data.tts === 'boolean' ? data.tts : liveState.chatOverlay.ttsEnabled,
-      ttsStyle: liveState.chatOverlay.ttsStyle || 'equipo',
-      ttsRate: liveState.chatOverlay.ttsRate || 0.93,
-      ttsPitch: liveState.chatOverlay.ttsPitch || 0.82,
-      ttsVoiceName: liveState.chatOverlay.ttsVoiceName || '',
+      ttsStyle: typeof data.ttsStyle === 'string' ? data.ttsStyle : (liveState.chatOverlay.ttsStyle || 'equipo'),
+      ttsRate: typeof data.ttsRate === 'number' && !isNaN(data.ttsRate) ? data.ttsRate : (liveState.chatOverlay.ttsRate || 0.93),
+      ttsPitch: typeof data.ttsPitch === 'number' && !isNaN(data.ttsPitch) ? data.ttsPitch : (liveState.chatOverlay.ttsPitch || 0.82),
+      ttsVoiceName: typeof data.ttsVoiceName === 'string' ? data.ttsVoiceName : (liveState.chatOverlay.ttsVoiceName || ''),
+      source: 'manual',
+      isTest: Boolean(data.isTest),
       timestamp: Date.now()
     };
 
@@ -4689,6 +4708,7 @@ io.on('connection', async (socket) => {
     if (!isAuthorized()) return;
     liveState.chatOverlay.isVisible = false;
     io.emit('state-update', liveState);
+    io.emit('stop-chat-tts');
   });
 
   // ============================================================
@@ -5557,7 +5577,117 @@ io.on('connection', async (socket) => {
 });
 
 // ============================================================
-// INTEGRACIÓN KICK CHAT EN VIVO (!anuncio <texto> -> Banner + TTS)
+// MOTOR TTS EN SERVIDOR (/api/tts -> MP3 COMPATIBLE 100% CON OBS)
+// Resuelve la limitación de OBS CEF ("Controlar audio vía OBS")
+// donde window.speechSynthesis no emite audio en el mezclador.
+// ============================================================
+const ttsAudioCache = new Map();
+const TTS_CACHE_MAX_ENTRIES = 40;
+
+function splitTtsTextIntoChunks(rawText, maxLen = 180) {
+  const cleaned = String(rawText || '').replace(/\s+/g, ' ').trim().slice(0, 500);
+  if (!cleaned) return [];
+  if (cleaned.length <= maxLen) return [cleaned];
+
+  const chunks = [];
+  let remaining = cleaned;
+  while (remaining.length > maxLen) {
+    let splitIdx = -1;
+    // Preferir cortes naturales en puntuación o espacios
+    for (let i = maxLen; i >= Math.floor(maxLen * 0.45); i--) {
+      if ('.!?;:'.includes(remaining[i])) {
+        splitIdx = i + 1;
+        break;
+      }
+    }
+    if (splitIdx === -1) {
+      splitIdx = remaining.lastIndexOf(' ', maxLen);
+    }
+    if (splitIdx <= 0) {
+      splitIdx = maxLen;
+    }
+    chunks.push(remaining.slice(0, splitIdx).trim());
+    remaining = remaining.slice(splitIdx).trim();
+  }
+  if (remaining) chunks.push(remaining);
+  return chunks.filter(Boolean);
+}
+
+async function synthesizeGoogleTtsMp3(text, lang = 'es-ES') {
+  const safeLang = /^[a-z]{2}(-[A-Za-z]{2,4})?$/.test(String(lang || '')) ? String(lang) : 'es-ES';
+  const chunks = splitTtsTextIntoChunks(text, 180);
+  if (chunks.length === 0) return null;
+
+  const cacheKey = `${safeLang}|${chunks.join(' ')}`;
+  if (ttsAudioCache.has(cacheKey)) {
+    const cached = ttsAudioCache.get(cacheKey);
+    // Refrescar orden LRU
+    ttsAudioCache.delete(cacheKey);
+    ttsAudioCache.set(cacheKey, cached);
+    return cached;
+  }
+
+  const buffers = [];
+  for (const chunk of chunks) {
+    const url = `https://translate.google.com/translate_tts?ie=UTF-8&tl=${encodeURIComponent(safeLang)}&client=tw-ob&q=${encodeURIComponent(chunk)}`;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 8000);
+    try {
+      const resp = await fetch(url, {
+        signal: controller.signal,
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
+          'Referer': 'https://translate.google.com/',
+          'Accept': 'audio/mpeg, audio/*;q=0.9, */*;q=0.8'
+        }
+      });
+      if (!resp.ok) {
+        throw new Error(`HTTP ${resp.status}`);
+      }
+      const arrBuf = await resp.arrayBuffer();
+      const buf = Buffer.from(arrBuf);
+      if (buf.length < 128) {
+        throw new Error('Respuesta TTS vacía');
+      }
+      buffers.push(buf);
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  }
+
+  const combined = Buffer.concat(buffers);
+  ttsAudioCache.set(cacheKey, combined);
+  if (ttsAudioCache.size > TTS_CACHE_MAX_ENTRIES) {
+    const oldestKey = ttsAudioCache.keys().next().value;
+    ttsAudioCache.delete(oldestKey);
+  }
+  return combined;
+}
+
+app.get('/api/tts', async (req, res) => {
+  try {
+    const text = typeof req.query.text === 'string' ? req.query.text.trim() : '';
+    const lang = typeof req.query.lang === 'string' ? req.query.lang.trim() : 'es-ES';
+    if (!text) {
+      return res.status(400).json({ error: 'Texto vacío para TTS' });
+    }
+    const mp3Buffer = await synthesizeGoogleTtsMp3(text, lang);
+    if (!mp3Buffer || mp3Buffer.length === 0) {
+      return res.status(502).json({ error: 'No se pudo sintetizar audio TTS' });
+    }
+    res.setHeader('Content-Type', 'audio/mpeg');
+    res.setHeader('Content-Length', mp3Buffer.length);
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.send(mp3Buffer);
+  } catch (err) {
+    console.warn('[TTS API] Error sintetizando audio:', err.message);
+    res.status(502).json({ error: 'Error al sintetizar TTS' });
+  }
+});
+
+// ============================================================
+// INTEGRACIÓN KICK CHAT EN VIVO (Centrifugo + Respaldo Pusher)
+// Detecta comando configurado (ej. !anuncio) Y Mensajes Destacados / Recompensas
 // Canal: birraverde | ID: 113928888 | Chatroom ID: 113639376
 // URL: https://kick.com/popout/birraverde/chat
 // ============================================================
@@ -5567,6 +5697,7 @@ const KICK_CHATROOM_ID = '113639376';
 
 let kickChatState = {
   connected: false,
+  provider: null,
   lastPing: null,
   channel: KICK_CHANNEL_SLUG,
   chatroomId: KICK_CHATROOM_ID,
@@ -5575,162 +5706,747 @@ let kickChatState = {
 
 const seenKickMsgIds = new Set();
 let kickWsInstance = null;
+let kickReconnectTimer = null;
+let kickRefreshTimer = null;
 
 app.get('/api/kick/status', (req, res) => {
   res.json(kickChatState);
 });
 
+function escapeRegexChars(str) {
+  return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function cleanKickEmotesForDisplay(text) {
+  return String(text || '')
+    .replace(/\[emote:\d+:([^\]]+)\]/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function normalizeForMatch(text) {
+  return String(text || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+}
+
+function formatUsernameForSpeech(rawUser) {
+  const cleaned = String(rawUser || 'un espectador')
+    .replace(/^@+/, '')
+    .replace(/[_\-.]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned || 'un espectador';
+}
+
+function formatAmountForSpeech(rawAmount) {
+  let amt = String(rawAmount || '').trim();
+  if (!amt) return '';
+  amt = amt
+    .replace(/^(?:us\$|usd\s*\$?)\s*([\d.,]+)/i, '$1 dólares')
+    .replace(/^\$\s*([\d.,]+)\s*(?:usd|dolares|dólares)?$/i, '$1 dólares')
+    .replace(/^€\s*([\d.,]+)/i, '$1 euros')
+    .replace(/([\d.,]+)\s*kicks?/i, '$1 kicks');
+  return amt;
+}
+
+const KICK_ALERT_BOT_USERNAMES = new Set([
+  'kickbot',
+  'kick_bot',
+  'botrix',
+  'streamelements',
+  'streamlabs',
+  'kick'
+]);
+
+const recentKickAlertDedup = new Map();
+
+function isDuplicateKickAlert(actionType, targetUser) {
+  const now = Date.now();
+  for (const [k, ts] of recentKickAlertDedup.entries()) {
+    if (now - ts > 15000) recentKickAlertDedup.delete(k);
+  }
+  const key = `${actionType}:${normalizeForMatch(String(targetUser || '').replace(/^@+/, ''))}`;
+  if (recentKickAlertDedup.has(key)) return true;
+  recentKickAlertDedup.set(key, now);
+  return false;
+}
+
+function buildKickAlertThankYouPhrase({ actionType, targetUser, amount = '', count = null, months = '', detail = '', style = 'equipo' }) {
+  const spokenUser = formatUsernameForSpeech(targetUser);
+  const spokenAmount = formatAmountForSpeech(amount);
+  const useEquipo = style !== 'classic';
+  const lead = useEquipo ? 'Equipo, ' : '';
+
+  switch (actionType) {
+    case 'follow':
+      return `${lead}muchas gracias a ${spokenUser} por seguir el canal. ¡Bienvenido al directo!`;
+    case 'donation':
+      return spokenAmount
+        ? `${lead}muchísimas gracias a ${spokenUser} por su donación de ${spokenAmount}. ¡Se agradece muchísimo el apoyo!`
+        : `${lead}muchísimas gracias a ${spokenUser} por su donación. ¡Se agradece muchísimo el apoyo!`;
+    case 'gifted_sub': {
+      const n = Number(count);
+      const countText = n > 1 ? `${n} suscripciones` : 'una suscripción';
+      return `${lead}increíble apoyo de ${spokenUser}, acaba de regalar ${countText} al canal. ¡Muchísimas gracias!`;
+    }
+    case 'subscription':
+      return months
+        ? `${lead}muchísimas gracias a ${spokenUser} por su suscripción de ${months} en el canal. ¡Gracias por el apoyo!`
+        : `${lead}muchísimas gracias a ${spokenUser} por suscribirse al canal. ¡Bienvenido a la familia!`;
+    case 'raid': {
+      const n = Number(count);
+      const viewersText = n > 0 ? ` con ${n} espectadores` : '';
+      return `${lead}muchas gracias a ${spokenUser} por el raid${viewersText}. ¡Bienvenidos todos al directo!`;
+    }
+    case 'reward':
+      return detail
+        ? `${lead}gracias a ${spokenUser} por canjear ${detail} en el canal.`
+        : `${lead}gracias a ${spokenUser} por canjear una recompensa en el canal.`;
+    default:
+      return `${lead}muchas gracias a ${spokenUser} por apoyar el stream.`;
+  }
+}
+
+function getKickAlertDisplayMeta(actionType) {
+  switch (actionType) {
+    case 'follow':
+      return { icon: '⭐', title: 'NUEVO FOLLOWER', badge: 'FOLLOW', hudType: 'follow', defaultDetail: 'acaba de seguir el canal' };
+    case 'donation':
+      return { icon: '💎', title: 'NUEVA DONACIÓN', badge: 'DONACIÓN', hudType: 'donation', defaultDetail: 'envió una donación al stream' };
+    case 'gifted_sub':
+      return { icon: '🎁', title: 'SUBS REGALADAS', badge: 'GIFT SUB', hudType: 'gifted_sub', defaultDetail: 'regaló suscripciones al canal' };
+    case 'subscription':
+      return { icon: '👑', title: 'NUEVA SUSCRIPCIÓN', badge: 'SUB', hudType: 'subscription', defaultDetail: 'se suscribió al canal' };
+    case 'raid':
+      return { icon: '🚀', title: 'RAID / HOST EN VIVO', badge: 'RAID', hudType: 'raid', defaultDetail: 'trajo su comunidad al stream' };
+    case 'reward':
+      return { icon: '🎯', title: 'RECOMPENSA CANJEADA', badge: 'RECOMPENSA', hudType: 'reward', defaultDetail: 'canjeó una recompensa' };
+    default:
+      return { icon: '🔔', title: 'ALERTA DE KICKBOT', badge: 'KICKBOT', hudType: 'follow', defaultDetail: 'apoyó la transmisión' };
+  }
+}
+
+function parseKickBotAlertMessage(sender, rawContent) {
+  const senderKey = normalizeForMatch(sender).replace(/\s+/g, '');
+  if (!KICK_ALERT_BOT_USERNAMES.has(senderKey)) return null;
+
+  const cleanContent = cleanKickEmotesForDisplay(rawContent);
+  if (!cleanContent) return null;
+
+  const norm = normalizeForMatch(cleanContent);
+
+  // Extraer usuario mencionado con @ (soporta saltos de línea como "Gracias por seguirnos\n@0guita_ll")
+  let targetUser = '';
+  const atMatch = cleanContent.match(/@([a-zA-Z0-9_.-]{2,32})/);
+  if (atMatch) {
+    targetUser = `@${atMatch[1]}`;
+  } else {
+    // Respaldo si KickBot escribe el usuario sin @ antes de la acción
+    const plainUserMatch = cleanContent.match(/^([a-zA-Z0-9_.-]{2,32})\s+(?:te\s+empez|acaba\s+de|se\s+suscrib|regal|don|envi|hizo\s+un|canje|followed|subscribed|resubscribed|gifted|donated|tipped|raided|hosted|redeemed)/i);
+    if (plainUserMatch) {
+      targetUser = `@${plainUserMatch[1]}`;
+    }
+  }
+
+  // Detectar tipo de acción en el mensaje del bot
+  let actionType = null;
+  let amount = '';
+  let count = null;
+  let months = '';
+
+  const amountMatch = cleanContent.match(/(?:us\$|usd\s*\$?|\$|€)\s*[\d]+(?:[.,][\d]+)?(?:\s*(?:usd|ars|mxn|clp|cop|eur))?|\b[\d]+(?:[.,][\d]+)?\s*(?:usd|dolares|dólares|pesos|euros|kicks?|bits?)\b/i);
+  if (amountMatch) {
+    amount = amountMatch[0].trim();
+  }
+
+  const monthsMatch = norm.match(/\b(\d+)\s*(?:mes(?:es)?|months?)\b/i);
+  if (monthsMatch) {
+    months = Number(monthsMatch[1]) === 1 ? '1 mes' : `${monthsMatch[1]} meses`;
+  }
+
+  const countMatch = norm.match(/\b(\d+)\s*(?:su[bs](?:cripcion(?:es)?|criptions?)?|subs?|regalos?|gifts?|espectadores|viewers|personas)\b/i);
+  if (countMatch) {
+    count = Number(countMatch[1]);
+  }
+
+  if (/(regal[oa]\w*\s+.*(?:su[bs]|suscri)|gifted\s+.*sub|su[bs]\w*\s+regalad|gift\s*sub)/i.test(norm)) {
+    actionType = 'gifted_sub';
+    if (!count) count = 1;
+  } else if (/(donaci|don[oa]\b|donated|propina|\btip(?:ped)?\b|envi[oa]\s+.*kicks?|regal[oa]\s+.*kicks?|\bkicks\b|\bbits\b|superchat|aport[oa]\s+.*(?:\$|usd|pesos|kicks))/i.test(norm)) {
+    actionType = 'donation';
+  } else if (/(suscrib|suscripc|resub|subscrib|nuevo\s+sub|nueva\s+sub|\bsub\s+de\b|meses\s+suscrito)/i.test(norm)) {
+    actionType = 'subscription';
+  } else if (/(\braid\b|raide|\bhost\b|hoste|trajo\s+.*espectadores|llego\s+con\s+\d+\s+espectadores)/i.test(norm)) {
+    actionType = 'raid';
+  } else if (/(canje|recompensa|redeem)/i.test(norm)) {
+    actionType = 'reward';
+  } else if (/(gracias\s+por\s+seguir|por\s+seguirnos|empezo\s+a\s+seguir|sigui[oa]\s+el\s+canal|nuevo\s+seguidor|new\s+follow|thanks\s+for\s+follow|followed|\bfollow\b)/i.test(norm)) {
+    actionType = 'follow';
+  }
+
+  if (!actionType) return null;
+  if (!targetUser) {
+    // Evitar disparar con timers genéricos de KickBot ("Síguenos en redes...") si no menciona ningún usuario
+    return null;
+  }
+
+  return {
+    actionType,
+    targetUser,
+    amount,
+    count,
+    months,
+    rawContent: cleanContent
+  };
+}
+
+function emitKickBotAlertAndTts({ actionType, targetUser, amount = '', count = null, months = '', detail = '', rawContent = '', sourceLabel = 'kickbot' }) {
+  if (isDuplicateKickAlert(actionType, targetUser)) return;
+
+  const meta = getKickAlertDisplayMeta(actionType);
+  const style = (liveState.chatOverlay && liveState.chatOverlay.ttsStyle) || 'equipo';
+  const rawTtsPhrase = buildKickAlertThankYouPhrase({
+    actionType,
+    targetUser,
+    amount,
+    count,
+    months,
+    detail,
+    style
+  });
+
+  let displayDetail = detail;
+  if (!displayDetail) {
+    if (actionType === 'donation' && amount) {
+      displayDetail = `donó ${amount} al stream`;
+    } else if (actionType === 'gifted_sub' && count) {
+      displayDetail = count > 1 ? `regaló ${count} suscripciones al canal` : 'regaló una suscripción al canal';
+    } else if (actionType === 'subscription' && months) {
+      displayDetail = `se suscribió (${months})`;
+    } else if (actionType === 'raid' && count) {
+      displayDetail = `hizo raid con ${count} espectadores`;
+    } else {
+      displayDetail = meta.defaultDetail;
+    }
+  }
+
+  const normalizedUser = targetUser.startsWith('@') ? targetUser : `@${targetUser}`;
+
+  console.log(`[KickBot Alert] ${meta.icon} ${meta.title} | ${normalizedUser} -> "${rawTtsPhrase}"`);
+
+  // 1. Mostrar alerta visual en el HUD Superior (sin duplicar voz porque la lee chat-announcement)
+  io.emit('hud-alert', {
+    type: meta.hudType,
+    user: normalizedUser,
+    amount: amount || '',
+    detail: displayDetail,
+    speakOnHudAlert: false,
+    source: sourceLabel
+  });
+
+  // 2. Mostrar tarjeta destacada inferior + reproducir timbre y agradecimiento por TTS
+  const payload = {
+    user: normalizedUser,
+    text: rawContent || `${displayDetail}`,
+    prefix: meta.badge,
+    alertType: actionType,
+    customIcon: meta.icon,
+    customTitle: meta.title,
+    isHighlighted: true,
+    isBotAlert: true,
+    rawTtsPhrase,
+    tts: liveState.chatOverlay.ttsEnabled !== false,
+    ttsStyle: style,
+    ttsRate: liveState.chatOverlay.ttsRate || 0.93,
+    ttsPitch: liveState.chatOverlay.ttsPitch || 0.82,
+    ttsVoiceName: liveState.chatOverlay.ttsVoiceName || '',
+    timestamp: Date.now(),
+    source: 'kickbot'
+  };
+
+  liveState.chatOverlay.isVisible = true;
+  liveState.chatOverlay.lastMessage = payload;
+  io.emit('state-update', liveState);
+  io.emit('chat-announcement', payload);
+
+  kickChatState.recentAnnouncements.unshift(payload);
+  if (kickChatState.recentAnnouncements.length > 20) {
+    kickChatState.recentAnnouncements.pop();
+  }
+}
+
+function handleKickChatEvent(eventName, rawEventData) {
+  if (!eventName) return;
+  const evLower = String(eventName).toLowerCase();
+  const isChatEvent =
+    evLower.includes('chatmessageevent') ||
+    evLower.includes('chatmessagesentevent') ||
+    evLower.includes('chatmessagehighlighted');
+  const isRewardOrHighlightEvent =
+    evLower.includes('rewardredeem') ||
+    evLower.includes('rewardredemption') ||
+    evLower.includes('kicksgifted') ||
+    evLower.includes('highlighted');
+  const isNativeSubEvent = evLower.includes('subscriptionevent') && !evLower.includes('gifted');
+  const isNativeGiftedEvent = evLower.includes('giftedsubscription') || evLower.includes('luckyuserswhogotgifted');
+  const isNativeHostEvent = evLower.includes('streamhostevent');
+
+  if (!isChatEvent && !isRewardOrHighlightEvent && !isNativeSubEvent && !isNativeGiftedEvent && !isNativeHostEvent) return;
+
+  let chatData = rawEventData;
+  if (typeof chatData === 'string') {
+    try { chatData = JSON.parse(chatData); } catch (e) {}
+  }
+  if (chatData && typeof chatData.data === 'string') {
+    try { chatData = JSON.parse(chatData.data); } catch (e) {}
+  } else if (chatData && chatData.data && typeof chatData.data === 'object' && !chatData.content && !chatData.message) {
+    chatData = chatData.data;
+  }
+  if (!chatData || typeof chatData !== 'object') return;
+
+  // Eventos nativos de suscripción / subs regaladas / raid de Kick
+  if (isNativeSubEvent) {
+    const subUser = chatData.username || chatData.user?.username || chatData.sender?.username;
+    if (subUser) {
+      const m = Number(chatData.months) || 0;
+      emitKickBotAlertAndTts({
+        actionType: 'subscription',
+        targetUser: subUser,
+        months: m > 1 ? `${m} meses` : (m === 1 ? '1 mes' : ''),
+        rawContent: m > 1 ? `Se suscribió por ${m} meses al canal` : 'Se acaba de suscribir al canal',
+        sourceLabel: 'kick-native'
+      });
+    }
+    return;
+  }
+
+  if (isNativeGiftedEvent) {
+    const gifter = chatData.gifter_username || chatData.gifter?.username || chatData.username || chatData.sender?.username;
+    const qty = Array.isArray(chatData.gifted_usernames) ? chatData.gifted_usernames.length : (Number(chatData.gifted_total || chatData.count) || 1);
+    if (gifter) {
+      emitKickBotAlertAndTts({
+        actionType: 'gifted_sub',
+        targetUser: gifter,
+        count: qty,
+        rawContent: qty > 1 ? `Regaló ${qty} suscripciones al canal` : 'Regaló una suscripción al canal',
+        sourceLabel: 'kick-native'
+      });
+    }
+    return;
+  }
+
+  if (isNativeHostEvent) {
+    const hostUser = chatData.host_username || chatData.username || chatData.sender?.username;
+    const viewers = Number(chatData.number_viewers || chatData.viewers) || null;
+    if (hostUser) {
+      emitKickBotAlertAndTts({
+        actionType: 'raid',
+        targetUser: hostUser,
+        count: viewers,
+        rawContent: viewers ? `Hizo host con ${viewers} espectadores` : 'Hizo host al canal',
+        sourceLabel: 'kick-native'
+      });
+    }
+    return;
+  }
+
+  const messageId =
+    chatData.id ||
+    chatData.message_id ||
+    `${chatData.sender?.id || chatData.user_id || 'anon'}_${(chatData.content || chatData.message || chatData.user_input || '').slice(0, 32)}_${Math.floor(Date.now() / 3000)}`;
+  if (messageId && seenKickMsgIds.has(messageId)) return;
+  if (messageId) {
+    seenKickMsgIds.add(messageId);
+    if (seenKickMsgIds.size > 300) {
+      const first = seenKickMsgIds.values().next().value;
+      seenKickMsgIds.delete(first);
+    }
+  }
+
+  const rawContent = String(
+    chatData.content ||
+    chatData.message ||
+    chatData.user_input ||
+    chatData.text ||
+    ''
+  ).trim();
+  const sender =
+    chatData.sender?.username ||
+    chatData.sender?.slug ||
+    chatData.username ||
+    chatData.user?.username ||
+    'Espectador Kick';
+
+  if (rawContent) {
+    console.log(`[Kick Chat] @${sender}: ${rawContent}`);
+  }
+
+  // 0. Detectar alertas de KickBot (Follows, Donaciones, Subs, Subs Regaladas, Raids, Recompensas)
+  const kickBotAlert = parseKickBotAlertMessage(sender, rawContent);
+  if (kickBotAlert) {
+    emitKickBotAlertAndTts({
+      actionType: kickBotAlert.actionType,
+      targetUser: kickBotAlert.targetUser,
+      amount: kickBotAlert.amount,
+      count: kickBotAlert.count,
+      months: kickBotAlert.months,
+      rawContent: kickBotAlert.rawContent,
+      sourceLabel: 'kickbot'
+    });
+    return;
+  }
+
+  // 1. Verificar comando configurado dinámicamente (por defecto !anuncio)
+  const configuredPrefix = (liveState.chatOverlay && liveState.chatOverlay.commandPrefix)
+    ? liveState.chatOverlay.commandPrefix.trim()
+    : '!anuncio';
+  const prefixRegex = new RegExp(`^${escapeRegexChars(configuredPrefix)}(?:\\s+([\\s\\S]+))?$`, 'i');
+  const prefixMatch = rawContent.match(prefixRegex);
+
+  // 2. Verificar si es un Mensaje Destacado / Recompensa de Puntos / Kicks
+  const msgTypeLower = String(chatData.type || '').toLowerCase();
+  const meta = (chatData.metadata && typeof chatData.metadata === 'object') ? chatData.metadata : {};
+  const metaTypeLower = String(meta.message_type || meta.type || '').toLowerCase();
+  const rewardObj = meta.reward || chatData.reward || null;
+  const rewardTitle = (rewardObj && (rewardObj.title || rewardObj.name))
+    ? String(rewardObj.title || rewardObj.name).trim()
+    : (chatData.reward_title ? String(chatData.reward_title).trim() : '');
+
+  const isHighlightedMessage = Boolean(
+    isRewardOrHighlightEvent ||
+    meta.is_highlighted === true ||
+    meta.highlighted === true ||
+    chatData.is_highlighted === true ||
+    chatData.highlighted === true ||
+    Boolean(rewardObj) ||
+    Boolean(meta.kicks || meta.gift || chatData.gift) ||
+    msgTypeLower.includes('highlight') ||
+    msgTypeLower.includes('reward') ||
+    msgTypeLower.includes('celebration') ||
+    msgTypeLower.includes('kicks') ||
+    metaTypeLower.includes('highlight') ||
+    metaTypeLower.includes('reward') ||
+    metaTypeLower.includes('kicks')
+  );
+
+  let announcementText = '';
+  let badgePrefix = configuredPrefix;
+
+  if (prefixMatch) {
+    announcementText = cleanKickEmotesForDisplay(prefixMatch[1] || '');
+    badgePrefix = configuredPrefix;
+  } else if (isHighlightedMessage) {
+    announcementText = cleanKickEmotesForDisplay(rawContent);
+    if (!announcementText && rewardTitle) {
+      announcementText = `Canjeó la recompensa ${rewardTitle}`;
+    }
+    badgePrefix = rewardTitle ? rewardTitle.toUpperCase().slice(0, 22) : 'DESTACADO';
+  }
+
+  if (!announcementText) return;
+
+  console.log(
+    `[Kick Chat] 📢 ${isHighlightedMessage && !prefixMatch ? 'MENSAJE DESTACADO' : `COMANDO ${configuredPrefix}`} de @${sender}: "${announcementText}"`
+  );
+
+  const payload = {
+    user: `@${sender}`,
+    text: announcementText,
+    prefix: badgePrefix,
+    isHighlighted: isHighlightedMessage,
+    tts: liveState.chatOverlay.ttsEnabled !== false,
+    ttsStyle: liveState.chatOverlay.ttsStyle || 'equipo',
+    ttsRate: liveState.chatOverlay.ttsRate || 0.93,
+    ttsPitch: liveState.chatOverlay.ttsPitch || 0.82,
+    ttsVoiceName: liveState.chatOverlay.ttsVoiceName || '',
+    timestamp: Date.now(),
+    source: 'kick'
+  };
+
+  liveState.chatOverlay.isVisible = true;
+  liveState.chatOverlay.lastMessage = payload;
+  io.emit('state-update', liveState);
+  io.emit('chat-announcement', payload);
+
+  kickChatState.recentAnnouncements.unshift(payload);
+  if (kickChatState.recentAnnouncements.length > 20) {
+    kickChatState.recentAnnouncements.pop();
+  }
+}
+
+function scheduleKickReconnect(delayMs = 4000) {
+  if (kickReconnectTimer) {
+    clearTimeout(kickReconnectTimer);
+    kickReconnectTimer = null;
+  }
+  kickReconnectTimer = setTimeout(() => {
+    kickReconnectTimer = null;
+    initKickChatListener();
+  }, delayMs);
+}
+
+function cleanupKickSocket() {
+  if (kickRefreshTimer) {
+    clearTimeout(kickRefreshTimer);
+    kickRefreshTimer = null;
+  }
+  if (kickWsInstance) {
+    try {
+      kickWsInstance.removeAllListeners();
+      kickWsInstance.close();
+    } catch (e) {}
+    kickWsInstance = null;
+  }
+}
+
+function connectKickViaPusher(WebSocket, appKey = '34bf7a0ff419a2a775b9', cluster = 'us2') {
+  cleanupKickSocket();
+  const wsUrl = `wss://ws-${cluster}.pusher.com/app/${appKey}?protocol=7&client=js&version=8.4.0&flash=false`;
+  console.log(`[Kick Chat] Conectando WebSocket Pusher (respaldo) a ${wsUrl}...`);
+  const ws = new WebSocket(wsUrl);
+  kickWsInstance = ws;
+
+  ws.on('open', () => {
+    console.log('[Kick Chat] Socket Pusher abierto, esperando establecimiento...');
+  });
+
+  ws.on('message', (raw) => {
+    try {
+      const rawStr = raw ? raw.toString() : '';
+      if (!rawStr) return;
+      const msg = JSON.parse(rawStr);
+
+      if (msg.event === 'pusher:connection_established') {
+        console.log(`[Kick Chat] Handshake Pusher OK. Suscribiéndose a chatrooms.${KICK_CHATROOM_ID}.v2...`);
+        ws.send(JSON.stringify({
+          event: 'pusher:subscribe',
+          data: { auth: '', channel: `chatrooms.${KICK_CHATROOM_ID}.v2` }
+        }));
+        ws.send(JSON.stringify({
+          event: 'pusher:subscribe',
+          data: { auth: '', channel: `channel.${KICK_CHANNEL_ID}` }
+        }));
+        return;
+      }
+
+      if (msg.event === 'pusher_internal:subscription_succeeded') {
+        if (!kickChatState.connected) {
+          kickChatState.connected = true;
+          kickChatState.provider = 'pusher';
+          console.log(`[Kick Chat] ✅ CONECTADO (Pusher) AL CHAT DE KICK (@${KICK_CHANNEL_SLUG})`);
+          io.emit('kick-chat-status', kickChatState);
+        }
+        return;
+      }
+
+      if (msg.event === 'pusher:ping') {
+        kickChatState.lastPing = Date.now();
+        ws.send(JSON.stringify({ event: 'pusher:pong', data: {} }));
+        return;
+      }
+
+      if (msg.event && !String(msg.event).startsWith('pusher')) {
+        handleKickChatEvent(msg.event, msg.data);
+      }
+    } catch (err) {
+      console.warn('[Kick Chat] Error al procesar mensaje Pusher:', err.message);
+    }
+  });
+
+  ws.on('error', (err) => {
+    console.warn('[Kick Chat] Error en WebSocket Pusher:', err.message || err);
+  });
+
+  ws.on('close', () => {
+    kickChatState.connected = false;
+    kickChatState.provider = null;
+    io.emit('kick-chat-status', kickChatState);
+    console.warn('[Kick Chat] Conexión Pusher cerrada. Reconectando en 4s...');
+    scheduleKickReconnect(4000);
+  });
+}
+
+function connectKickViaCentrifugo(WebSocket, wsUrl, token) {
+  cleanupKickSocket();
+  console.log(`[Kick Chat] Conectando WebSocket Centrifugo a ${wsUrl}...`);
+  const ws = new WebSocket(wsUrl, {
+    headers: {
+      Origin: 'https://kick.com',
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36'
+    }
+  });
+  kickWsInstance = ws;
+
+  ws.on('open', () => {
+    console.log('[Kick Chat] Socket Centrifugo abierto, autenticando...');
+    ws.send(JSON.stringify({
+      connect: { token, name: 'js' },
+      id: 1
+    }));
+  });
+
+  ws.on('message', (raw) => {
+    try {
+      const rawStr = raw ? raw.toString() : '';
+      if (!rawStr) return;
+
+      // Centrifugo puede agrupar múltiples frames JSON separados por salto de línea
+      const lines = rawStr.split('\n').map(l => l.trim()).filter(Boolean);
+      for (const line of lines) {
+        let msg;
+        try {
+          msg = JSON.parse(line);
+        } catch (e) {
+          continue;
+        }
+
+        // Heartbeat ping de Centrifugo (objeto vacío {})
+        if (msg && typeof msg === 'object' && Object.keys(msg).length === 0) {
+          kickChatState.lastPing = Date.now();
+          try { ws.send('{}'); } catch (e) {}
+          continue;
+        }
+
+        // Respuesta al handshake connect
+        if (msg.id === 1 && msg.connect) {
+          console.log(`[Kick Chat] Handshake Centrifugo OK. Suscribiéndose a chatrooms.${KICK_CHATROOM_ID}.v2...`);
+          ws.send(JSON.stringify({
+            subscribe: { channel: `chatrooms.${KICK_CHATROOM_ID}.v2` },
+            id: 2
+          }));
+          ws.send(JSON.stringify({
+            subscribe: { channel: `channel_${KICK_CHANNEL_ID}` },
+            id: 3
+          }));
+
+          // Renovar conexión limpiamente antes de que expire el token JWT
+          const ttlSec = Number(msg.connect.ttl) || 2400;
+          const refreshMs = Math.max(60000, (ttlSec - 120) * 1000);
+          if (kickRefreshTimer) clearTimeout(kickRefreshTimer);
+          kickRefreshTimer = setTimeout(() => {
+            console.log('[Kick Chat] Renovando token Centrifugo de Kick...');
+            initKickChatListener();
+          }, refreshMs);
+          continue;
+        }
+
+        // Suscripción confirmada
+        if (msg.id === 2 && msg.subscribe) {
+          kickChatState.connected = true;
+          kickChatState.provider = 'centrifugo';
+          console.log(`[Kick Chat] ✅ CONECTADO (Centrifugo) AL CHAT DE KICK (@${KICK_CHANNEL_SLUG})`);
+          io.emit('kick-chat-status', kickChatState);
+          continue;
+        }
+
+        // Publicación en tiempo real (mensajes de chat, destacados y recompensas)
+        if (msg.push && msg.push.pub && msg.push.pub.data) {
+          const pubData = msg.push.pub.data;
+          if (pubData.event) {
+            handleKickChatEvent(pubData.event, pubData.data);
+          } else if (pubData.content || pubData.message) {
+            handleKickChatEvent('App\\Events\\ChatMessageEvent', pubData);
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('[Kick Chat] Error al procesar mensaje Centrifugo:', err.message);
+    }
+  });
+
+  ws.on('error', (err) => {
+    console.warn('[Kick Chat] Error en WebSocket Centrifugo:', err.message || err);
+  });
+
+  ws.on('close', () => {
+    kickChatState.connected = false;
+    kickChatState.provider = null;
+    io.emit('kick-chat-status', kickChatState);
+    console.warn('[Kick Chat] Conexión Centrifugo cerrada. Reconectando en 4s...');
+    scheduleKickReconnect(4000);
+  });
+}
+
 async function initKickChatListener() {
   const WebSocket = require('ws');
-  console.log(`[Kick Chat] Iniciando conexión Pusher para canal "${KICK_CHANNEL_SLUG}"...`);
+  console.log(`[Kick Chat] Iniciando conexión en vivo para canal "${KICK_CHANNEL_SLUG}"...`);
 
   try {
-    let appKey = '34bf7a0ff419a2a775b9';
-    let cluster = 'us2';
+    const clientId = crypto.randomUUID();
+    let centrifugoUrl = null;
+    let pusherAppKey = '34bf7a0ff419a2a775b9';
+    let pusherCluster = 'us2';
 
-    // 1. Obtener credenciales activas de Pusher desde la API de Kick
+    // 1. Negociar proveedor realtime activo (Centrifugo prioritario, Pusher respaldo)
     try {
       const connRes = await fetch(`https://web.kick.com/api/v1/realtime/channels/${KICK_CHANNEL_ID}/chat/connection`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36'
         },
         body: JSON.stringify({
-          client: { id: 'bot-client', type: 'web' },
-          capabilities: { accepted_providers: [{ provider: 'pusher' }] }
+          client: { id: clientId, type: 'web' },
+          capabilities: {
+            accepted_providers: [
+              { provider: 'centrifugo' },
+              { provider: 'pusher' }
+            ]
+          }
         })
       });
-      const connData = await connRes.json();
-      const conn = connData?.data?.connections?.find(c => c.provider === 'pusher');
-      if (conn?.credentials?.app_key) {
-        appKey = conn.credentials.app_key;
-        cluster = conn.credentials.cluster || 'us2';
+      if (connRes.ok) {
+        const connData = await connRes.json();
+        const connections = connData?.data?.connections || [];
+        const centConn = connections.find(c => c.provider === 'centrifugo');
+        const pushConn = connections.find(c => c.provider === 'pusher');
+        if (centConn?.credentials?.url) {
+          centrifugoUrl = centConn.credentials.url;
+        }
+        if (pushConn?.credentials?.app_key) {
+          pusherAppKey = pushConn.credentials.app_key;
+          pusherCluster = pushConn.credentials.cluster || 'us2';
+        }
       }
     } catch (e) {
-      console.warn('[Kick Chat] Advertencia al obtener config dinámica, usando defaults:', e.message);
+      console.warn('[Kick Chat] Advertencia negociando config dinámica:', e.message);
     }
 
-    const wsUrl = `wss://ws-${cluster}.pusher.com/app/${appKey}?protocol=7&client=js&version=8.4.0&flash=false`;
-    console.log(`[Kick Chat] Conectando WebSocket Pusher a ${wsUrl}...`);
-    const ws = new WebSocket(wsUrl);
-    kickWsInstance = ws;
-
-    ws.on('open', () => {
-      console.log('[Kick Chat] Socket Pusher abierto, esperando establecimiento...');
-    });
-
-    ws.on('message', (raw) => {
+    // 2. Si Kick devolvió Centrifugo, solicitar token JWT y conectar por Centrifugo
+    if (centrifugoUrl) {
       try {
-        const rawStr = raw ? raw.toString() : '';
-        if (!rawStr) return;
-
-        const msg = JSON.parse(rawStr);
-
-        // Handshake establecido -> Suscribirse al canal de chatroom de birraverde
-        if (msg.event === 'pusher:connection_established') {
-          console.log(`[Kick Chat] Handshake completado. Suscribiéndose al chatroom ${KICK_CHATROOM_ID}...`);
-          ws.send(JSON.stringify({
-            event: 'pusher:subscribe',
-            data: {
-              auth: '',
-              channel: `chatrooms.${KICK_CHATROOM_ID}.v2`
-            }
-          }));
-          return;
-        }
-
-        // Suscripción confirmada por Kick Pusher
-        if (msg.event === 'pusher_internal:subscription_succeeded') {
-          kickChatState.connected = true;
-          console.log(`[Kick Chat] ✅ CONECTADO Y ESCUCHANDO CHAT DE KICK (@${KICK_CHANNEL_SLUG})`);
-          io.emit('kick-chat-status', kickChatState);
-          return;
-        }
-
-        // Responder heartbeat ping
-        if (msg.event === 'pusher:ping') {
-          ws.send(JSON.stringify({ event: 'pusher:pong', data: {} }));
-          return;
-        }
-
-        // Evento de Mensaje de Chat en Vivo
-        if (msg.event === 'App\\Events\\ChatMessageEvent' || msg.event === 'App\\Events\\ChatMessageSentEvent') {
-          let chatData = msg.data;
-          if (typeof chatData === 'string') {
-            try { chatData = JSON.parse(chatData); } catch (e) {}
-          }
-          if (chatData.data && typeof chatData.data === 'string') {
-            try { chatData = JSON.parse(chatData.data); } catch (e) {}
-          }
-
-          const messageId = chatData.id || `${chatData.sender?.id || 'anon'}_${Date.now()}`;
-          if (messageId && seenKickMsgIds.has(messageId)) return;
-          if (messageId) {
-            seenKickMsgIds.add(messageId);
-            if (seenKickMsgIds.size > 200) {
-              const first = seenKickMsgIds.values().next().value;
-              seenKickMsgIds.delete(first);
-            }
-          }
-
-          const content = (chatData.content || chatData.message || '').trim();
-          const sender = chatData.sender?.username || chatData.sender?.slug || 'Espectador Kick';
-
-          console.log(`[Kick Chat] @${sender}: ${content}`);
-
-          // Comprobar si es un comando de anuncio: !anuncio <texto>
-          const match = content.match(/^!anuncio(?:\s+([\s\S]+))?$/i);
-          if (match) {
-            const announcementText = (match[1] || '').trim();
-            if (announcementText) {
-              console.log(`[Kick Chat] 📢 ¡COMANDO !anuncio RECIBIDO de @${sender}: "${announcementText}"`);
-              const payload = {
-                user: `@${sender}`,
-                text: announcementText,
-                prefix: '!anuncio',
-                tts: liveState.chatOverlay.ttsEnabled,
-                ttsStyle: liveState.chatOverlay.ttsStyle || 'equipo',
-                ttsRate: liveState.chatOverlay.ttsRate || 0.93,
-                ttsPitch: liveState.chatOverlay.ttsPitch || 0.82,
-                ttsVoiceName: liveState.chatOverlay.ttsVoiceName || '',
-                timestamp: Date.now(),
-                source: 'kick'
-              };
-
-              liveState.chatOverlay.isVisible = true;
-              liveState.chatOverlay.lastMessage = payload;
-              io.emit('state-update', liveState);
-              io.emit('chat-announcement', payload);
-
-              kickChatState.recentAnnouncements.unshift(payload);
-              if (kickChatState.recentAnnouncements.length > 20) {
-                kickChatState.recentAnnouncements.pop();
-              }
-            }
+        const authRes = await fetch('https://web.kick.com/api/v1/realtime/auth/connection', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36'
+          },
+          body: JSON.stringify({ client_id: clientId })
+        });
+        if (authRes.ok) {
+          const authData = await authRes.json();
+          const token = authData?.data?.token;
+          if (token) {
+            connectKickViaCentrifugo(WebSocket, centrifugoUrl, token);
+            return;
           }
         }
-      } catch (err) {
-        console.warn('[Kick Chat] Error al procesar mensaje Pusher:', err);
+      } catch (e) {
+        console.warn('[Kick Chat] No se pudo obtener token Centrifugo, usando respaldo Pusher:', e.message);
       }
-    });
+    }
 
-    ws.on('error', (err) => {
-      console.warn('[Kick Chat] Error en WebSocket Pusher:', err.message || err);
-    });
-
-    ws.on('close', () => {
-      kickChatState.connected = false;
-      io.emit('kick-chat-status', kickChatState);
-      console.warn('[Kick Chat] Conexión cerrada. Reconectando en 4s...');
-      setTimeout(initKickChatListener, 4000);
-    });
-
+    // 3. Respaldo automático vía Pusher
+    connectKickViaPusher(WebSocket, pusherAppKey, pusherCluster);
   } catch (err) {
     kickChatState.connected = false;
+    kickChatState.provider = null;
     io.emit('kick-chat-status', kickChatState);
     console.warn('[Kick Chat] Falló inicialización:', err.message, 'Reintentando en 6s...');
-    setTimeout(initKickChatListener, 6000);
+    scheduleKickReconnect(6000);
   }
 }
 

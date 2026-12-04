@@ -142,7 +142,8 @@ function showVsOverlay(fight) {
 
   isVsActive = true;
   document.body.classList.add('vs-active');
-  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+  if (typeof stopAllOverlayTts === 'function') stopAllOverlayTts();
+  else if ('speechSynthesis' in window) window.speechSynthesis.cancel();
 
   vsOverlay.classList.remove('is-exiting');
   vsOverlay.classList.remove('is-active');
@@ -681,7 +682,8 @@ function showScene(sceneData) {
   // CASO B: Entrada inicial desde escena inactiva / apagada
   isSceneActive = true;
   document.body.classList.add('scene-active');
-  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+  if (typeof stopAllOverlayTts === 'function') stopAllOverlayTts();
+  else if ('speechSynthesis' in window) window.speechSynthesis.cancel();
 
   currentSceneType = info.type;
   currentSceneTitle = info.title;
@@ -877,7 +879,7 @@ setInterval(() => {
   }
 }, 6000);
 
-// Escuchar alertas de eventos (Follows, Donaciones, Comentarios)
+// Escuchar alertas de eventos (Follows, Donaciones, Subs, Raids, Recompensas, Comentarios)
 socket.on('hud-alert', (data) => {
   if (!streamTopHud || !hudAlertLayer || !data) return;
 
@@ -891,7 +893,35 @@ socket.on('hud-alert', (data) => {
     if (hudAlertIcon) hudAlertIcon.textContent = '💎';
     if (hudAlertType) hudAlertType.textContent = 'DONACIÓN';
     if (hudAlertUser) hudAlertUser.textContent = data.user || 'Donador';
-    if (hudAlertDetail) hudAlertDetail.textContent = data.detail ? `(${data.amount || '$5.00'}) ${data.detail}` : `donó ${data.amount || '$5.00'}`;
+    if (hudAlertDetail) {
+      hudAlertDetail.textContent = data.detail
+        ? (data.amount ? `(${data.amount}) ${data.detail}` : data.detail)
+        : `donó ${data.amount || ''}`.trim();
+    }
+  } else if (data.type === 'subscription') {
+    if (hudAlertBadge) hudAlertBadge.className = 'hud-alert-badge type-donation';
+    if (hudAlertIcon) hudAlertIcon.textContent = '👑';
+    if (hudAlertType) hudAlertType.textContent = 'SUSCRIPCIÓN';
+    if (hudAlertUser) hudAlertUser.textContent = data.user || '@suscriptor';
+    if (hudAlertDetail) hudAlertDetail.textContent = data.detail || 'se suscribió al canal';
+  } else if (data.type === 'gifted_sub') {
+    if (hudAlertBadge) hudAlertBadge.className = 'hud-alert-badge type-donation';
+    if (hudAlertIcon) hudAlertIcon.textContent = '🎁';
+    if (hudAlertType) hudAlertType.textContent = 'SUBS REGALADAS';
+    if (hudAlertUser) hudAlertUser.textContent = data.user || '@generoso';
+    if (hudAlertDetail) hudAlertDetail.textContent = data.detail || 'regaló suscripciones al canal';
+  } else if (data.type === 'raid') {
+    if (hudAlertBadge) hudAlertBadge.className = 'hud-alert-badge type-comment';
+    if (hudAlertIcon) hudAlertIcon.textContent = '🚀';
+    if (hudAlertType) hudAlertType.textContent = 'RAID / HOST';
+    if (hudAlertUser) hudAlertUser.textContent = data.user || '@canal';
+    if (hudAlertDetail) hudAlertDetail.textContent = data.detail || 'trajo su comunidad al stream';
+  } else if (data.type === 'reward') {
+    if (hudAlertBadge) hudAlertBadge.className = 'hud-alert-badge type-comment';
+    if (hudAlertIcon) hudAlertIcon.textContent = '🎯';
+    if (hudAlertType) hudAlertType.textContent = 'RECOMPENSA';
+    if (hudAlertUser) hudAlertUser.textContent = data.user || '@espectador';
+    if (hudAlertDetail) hudAlertDetail.textContent = data.detail || 'canjeó una recompensa';
   } else if (data.type === 'comment') {
     if (hudAlertBadge) hudAlertBadge.className = 'hud-alert-badge type-comment';
     if (hudAlertIcon) hudAlertIcon.textContent = '💬';
@@ -903,7 +933,19 @@ socket.on('hud-alert', (data) => {
     if (hudAlertIcon) hudAlertIcon.textContent = '⭐';
     if (hudAlertType) hudAlertType.textContent = 'NUEVO FOLLOWER';
     if (hudAlertUser) hudAlertUser.textContent = data.user || '@nuevo_seguidor';
-    if (hudAlertDetail) hudAlertDetail.textContent = data.detail || 'se acaba de suscribir / seguir';
+    if (hudAlertDetail) hudAlertDetail.textContent = data.detail || 'se acaba de seguir al canal';
+  }
+
+  // Para pruebas manuales desde el panel (Follow / Donación), leer también por TTS
+  if (data.speakOnHudAlert && data.rawTtsPhrase && currentChatOverlayState.ttsEnabled !== false) {
+    playTTS('', '', {
+      rawPhrase: data.rawTtsPhrase,
+      chime: true,
+      isHighlighted: true,
+      ttsRate: typeof data.ttsRate === 'number' ? data.ttsRate : (currentChatOverlayState.ttsRate || 0.93),
+      ttsPitch: typeof data.ttsPitch === 'number' ? data.ttsPitch : (currentChatOverlayState.ttsPitch || 0.82),
+      ttsVoiceName: data.ttsVoiceName || currentChatOverlayState.ttsVoiceName || ''
+    });
   }
 
   if (hudTickerTrack) hudTickerTrack.style.opacity = '0';
@@ -1094,13 +1136,17 @@ function formatButlerSpeech(text, user, style = 'equipo') {
     .replace(/_/g, ' ')
     .trim();
   
-  // Limpieza de enlaces y caracteres repetitivos para un habla humana y elegante
+  // Limpieza de emotes Kick, enlaces y caracteres repetitivos para un habla humana y elegante
   let cleanText = (text || '')
+    .replace(/\[emote:\d+:([^\]]+)\]/gi, '')
     .replace(/https?:\/\/\S+/gi, 'un enlace web')
     .replace(/([a-zA-ZáéíóúÁÉÍÓÚñÑ])\1{3,}/g, '$1$1')
     .replace(/([?!.,;:]){2,}/g, '$1')
     .replace(/\b(jaj+a*|jeje+|kjj+|jaskjsa+|xd+)\b/gi, 'risas en el chat')
+    .replace(/\s+/g, ' ')
     .trim();
+
+  if (!cleanText) return '';
 
   if (style === 'equipo' || style === 'senor' || style === 'butler') {
     const equipoPhrases = [
@@ -1205,72 +1251,380 @@ function stopCornerAudioVectorAnimation() {
   }
 }
 
-// Reproductor TTS (Text-To-Speech) con Web Speech API optimizado para tono de mayordomo servicial
+// ============================================================
+// MOTOR TTS HÍBRIDO PARA OBS (HTML5 <audio> /api/tts + CHIME + FALLBACK)
+// Compatible 100% con "Controlar audio vía OBS" (CEF) y navegadores
+// ============================================================
+const obsTtsAudio = document.getElementById('obs-tts-audio');
+let isTtsAudioSpeaking = false;
+let ttsQueue = [];
+let isProcessingTtsQueue = false;
+let activeTtsUtterance = null; // Referencia global para evitar GC prematuro en Chromium
+let activeTtsBlobUrl = null;
+let pendingBlockedTtsItem = null;
+let ttsPlaybackToken = 0;
+
+function isOverlayAudioMutedOrPreview() {
+  return Boolean(
+    isMasterMuted ||
+    (typeof multicamSettingsCurrent !== 'undefined' && multicamSettingsCurrent.audioMutedOverall) ||
+    new URLSearchParams(window.location.search).get('preview') === '1'
+  );
+}
+
+// Timbre cyber breve y limpio al entrar un mensaje destacado / anuncio del bot
+function playChatAnnouncementChime(isHighlighted = false) {
+  if (isOverlayAudioMutedOrPreview()) return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+    const now = ctx.currentTime;
+    const notes = isHighlighted
+      ? [
+          { f: 659.25, start: 0.0, dur: 0.16, peak: 0.22 },
+          { f: 880.0, start: 0.09, dur: 0.18, peak: 0.24 },
+          { f: 1174.66, start: 0.18, dur: 0.34, peak: 0.22 }
+        ]
+      : [
+          { f: 587.33, start: 0.0, dur: 0.15, peak: 0.20 },
+          { f: 880.0, start: 0.10, dur: 0.28, peak: 0.22 }
+        ];
+
+    notes.forEach(({ f, start, dur, peak }) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, now + start);
+
+      gain.gain.setValueAtTime(0.001, now + start);
+      gain.gain.exponentialRampToValueAtTime(peak, now + start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + start + dur);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + start);
+      osc.stop(now + start + dur + 0.02);
+    });
+
+    setTimeout(() => {
+      try { ctx.close(); } catch (e) {}
+    }, 650);
+  } catch (err) {
+    console.warn('[Overlay TTS] Error reproduciendo timbre:', err);
+  }
+}
+
+function setTtsSpeakingUiState(speaking) {
+  isTtsAudioSpeaking = !!speaking;
+  if (chatHudTtsIndicator) {
+    chatHudTtsIndicator.classList.toggle('is-speaking', !!speaking);
+  }
+  if (speaking) {
+    startCornerAudioVectorAnimation(30000);
+  } else {
+    stopCornerAudioVectorAnimation();
+  }
+  if (typeof applyObsMusicVolume === 'function') {
+    applyObsMusicVolume();
+  }
+}
+
+function revokeActiveTtsBlobUrl() {
+  if (activeTtsBlobUrl) {
+    try { URL.revokeObjectURL(activeTtsBlobUrl); } catch (e) {}
+    activeTtsBlobUrl = null;
+  }
+}
+
+function stopAllOverlayTts() {
+  ttsPlaybackToken++;
+  ttsQueue = [];
+  isProcessingTtsQueue = false;
+  pendingBlockedTtsItem = null;
+
+  if (obsTtsAudio) {
+    try {
+      obsTtsAudio.onended = null;
+      obsTtsAudio.onerror = null;
+      obsTtsAudio.pause();
+      obsTtsAudio.removeAttribute('src');
+      obsTtsAudio.load();
+    } catch (e) {}
+  }
+  revokeActiveTtsBlobUrl();
+
+  activeTtsUtterance = null;
+  if ('speechSynthesis' in window) {
+    try { window.speechSynthesis.cancel(); } catch (e) {}
+  }
+
+  setTtsSpeakingUiState(false);
+}
+
+function resolveTtsLangFromVoice(voiceName = '') {
+  const v = String(voiceName || '').toLowerCase();
+  if (v.includes('mx') || v.includes('méxico') || v.includes('mexico') || v.includes('dalia') || v.includes('jorge') || v.includes('sabina') || v.includes('raul')) {
+    return 'es-MX';
+  }
+  if (v.includes('ar') || v.includes('argentina') || v.includes('elena') || v.includes('tomas')) {
+    return 'es-AR';
+  }
+  if (v.includes('co') || v.includes('colombia') || v.includes('salome') || v.includes('gonzalo')) {
+    return 'es-CO';
+  }
+  if (v.includes('us') || v.includes('estados unidos') || v.includes('alonso') || v.includes('paloma')) {
+    return 'es-US';
+  }
+  return 'es-ES';
+}
+
+async function speakViaServerAudio(phrase, options, token) {
+  if (!obsTtsAudio) return false;
+  const lang = resolveTtsLangFromVoice(options.ttsVoiceName || currentChatOverlayState.ttsVoiceName || '');
+  const ttsUrl = `/api/tts?text=${encodeURIComponent(phrase)}&lang=${encodeURIComponent(lang)}`;
+
+  let blob;
+  try {
+    const resp = await fetch(ttsUrl);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    blob = await resp.blob();
+    if (!blob || blob.size < 128) throw new Error('Audio TTS vacío');
+  } catch (err) {
+    console.warn('[Overlay TTS] Falló /api/tts, usando respaldo Web Speech:', err.message);
+    return false;
+  }
+
+  if (token !== ttsPlaybackToken || isOverlayAudioMutedOrPreview()) {
+    return true;
+  }
+
+  return new Promise((resolve) => {
+    let settled = false;
+    let safetyTimer = null;
+
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      if (safetyTimer) clearTimeout(safetyTimer);
+      obsTtsAudio.onended = null;
+      obsTtsAudio.onerror = null;
+      revokeActiveTtsBlobUrl();
+      setTtsSpeakingUiState(false);
+      resolve(ok);
+    };
+
+    try {
+      revokeActiveTtsBlobUrl();
+      const objUrl = URL.createObjectURL(blob);
+      activeTtsBlobUrl = objUrl;
+
+      const rawRate = typeof options.ttsRate === 'number'
+        ? options.ttsRate
+        : (currentChatOverlayState.ttsRate || 0.93);
+      const safeRate = Math.max(0.75, Math.min(1.35, Number(rawRate) || 0.95));
+
+      obsTtsAudio.onended = () => finish(true);
+      obsTtsAudio.onerror = () => finish(false);
+      obsTtsAudio.muted = false;
+      obsTtsAudio.volume = 1.0;
+      obsTtsAudio.src = objUrl;
+      obsTtsAudio.preservesPitch = true;
+      obsTtsAudio.playbackRate = safeRate;
+
+      const maxWaitMs = Math.max(12000, Math.min(45000, phrase.length * 145 + 4000));
+      safetyTimer = setTimeout(() => {
+        try { obsTtsAudio.pause(); } catch (e) {}
+        finish(true);
+      }, maxWaitMs);
+
+      setTtsSpeakingUiState(true);
+      const playPromise = obsTtsAudio.play();
+      if (playPromise && typeof playPromise.then === 'function') {
+        playPromise.then(() => {
+          if (typeof clearOverlayAudioUnlockPrompt === 'function') {
+            clearOverlayAudioUnlockPrompt();
+          }
+        }).catch((err) => {
+          console.warn('[Overlay TTS] Autoplay bloqueado o error al reproducir audio TTS:', err && err.name, err && err.message);
+          if (err && err.name === 'NotAllowedError') {
+            pendingBlockedTtsItem = { phrase, options };
+            if (typeof showOverlayAudioUnlockPrompt === 'function') {
+              showOverlayAudioUnlockPrompt();
+            }
+            finish(true);
+          } else {
+            finish(false);
+          }
+        });
+      }
+    } catch (err) {
+      console.warn('[Overlay TTS] Excepción reproduciendo <audio> TTS:', err);
+      finish(false);
+    }
+  });
+}
+
+function speakViaWebSpeechFallback(phrase, options, token) {
+  return new Promise((resolve) => {
+    if (!('speechSynthesis' in window) || token !== ttsPlaybackToken || isOverlayAudioMutedOrPreview()) {
+      resolve();
+      return;
+    }
+
+    let settled = false;
+    let safetyTimer = null;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      if (safetyTimer) clearTimeout(safetyTimer);
+      activeTtsUtterance = null;
+      setTtsSpeakingUiState(false);
+      resolve();
+    };
+
+    try {
+      const needsCancel = window.speechSynthesis.speaking || window.speechSynthesis.pending;
+      if (needsCancel) {
+        window.speechSynthesis.cancel();
+      }
+      if (typeof window.speechSynthesis.resume === 'function') {
+        window.speechSynthesis.resume();
+      }
+
+      const startSpeak = () => {
+        if (settled || token !== ttsPlaybackToken || isOverlayAudioMutedOrPreview()) {
+          finish();
+          return;
+        }
+        const utterance = new SpeechSynthesisUtterance(phrase);
+        activeTtsUtterance = utterance;
+
+        utterance.lang = 'es-ES';
+        utterance.rate = typeof options.ttsRate === 'number' ? options.ttsRate : (currentChatOverlayState.ttsRate || 0.93);
+        utterance.pitch = typeof options.ttsPitch === 'number' ? options.ttsPitch : (currentChatOverlayState.ttsPitch || 0.82);
+        utterance.volume = 1.0;
+
+        const voiceName = options.ttsVoiceName || currentChatOverlayState.ttsVoiceName || '';
+        const butlerVoice = findBestButlerVoice(voiceName);
+        if (butlerVoice) {
+          utterance.voice = butlerVoice;
+        }
+
+        utterance.onstart = () => {
+          setTtsSpeakingUiState(true);
+        };
+        utterance.onboundary = () => {
+          boostCornerAudioVector(0.75);
+        };
+        utterance.onend = () => finish();
+        utterance.onerror = (e) => {
+          console.warn('[Overlay TTS] Web Speech fallback error:', e && e.error);
+          if (e && e.error === 'not-allowed') {
+            pendingBlockedTtsItem = { phrase, options };
+            if (typeof showOverlayAudioUnlockPrompt === 'function') {
+              showOverlayAudioUnlockPrompt();
+            }
+          }
+          finish();
+        };
+
+        const maxWaitMs = Math.max(10000, Math.min(35000, phrase.length * 140 + 4000));
+        safetyTimer = setTimeout(finish, maxWaitMs);
+
+        setTtsSpeakingUiState(true);
+        window.speechSynthesis.speak(utterance);
+      };
+
+      // Evita el bug de Chromium donde cancel() + speak() en el mismo tick descarta el audio
+      if (needsCancel) {
+        setTimeout(startSpeak, 85);
+      } else {
+        startSpeak();
+      }
+    } catch (err) {
+      console.error('[Overlay TTS] Error en fallback Web Speech:', err);
+      finish();
+    }
+  });
+}
+
+async function processTtsQueue() {
+  if (isProcessingTtsQueue) return;
+  isProcessingTtsQueue = true;
+
+  try {
+    while (ttsQueue.length > 0) {
+      const item = ttsQueue.shift();
+      if (!item || !item.phrase) continue;
+      if (item.token !== ttsPlaybackToken) continue;
+      if (isOverlayAudioMutedOrPreview()) {
+        if (typeof item.options.onComplete === 'function') item.options.onComplete();
+        continue;
+      }
+
+      if (item.options.chime) {
+        playChatAnnouncementChime(Boolean(item.options.isHighlighted));
+        await new Promise(r => setTimeout(r, 240));
+        if (item.token !== ttsPlaybackToken) continue;
+      }
+
+      const playedViaServer = await speakViaServerAudio(item.phrase, item.options, item.token);
+      if (!playedViaServer && item.token === ttsPlaybackToken && !isOverlayAudioMutedOrPreview()) {
+        await speakViaWebSpeechFallback(item.phrase, item.options, item.token);
+      }
+
+      if (typeof item.options.onComplete === 'function') {
+        try { item.options.onComplete(); } catch (e) {}
+      }
+    }
+  } finally {
+    isProcessingTtsQueue = false;
+    setTtsSpeakingUiState(false);
+  }
+}
+
+function replayPendingBlockedTts() {
+  if (!pendingBlockedTtsItem || isOverlayAudioMutedOrPreview()) return;
+  const item = pendingBlockedTtsItem;
+  pendingBlockedTtsItem = null;
+  playTTS('', '', {
+    ...item.options,
+    rawPhrase: item.phrase,
+    chime: false
+  });
+}
+
+// Reproductor TTS (Text-To-Speech) híbrido optimizado para OBS Studio y navegadores
 function playTTS(text, user, options = {}) {
   if (isMasterMuted || (typeof multicamSettingsCurrent !== 'undefined' && multicamSettingsCurrent.audioMutedOverall)) {
+    if (typeof options.onComplete === 'function') options.onComplete();
     return;
   }
   // Si es el iframe de vista previa del panel (?preview=1), mostrar la animación visual pero no duplicar la voz
   if (new URLSearchParams(window.location.search).get('preview') === '1') {
     startCornerAudioVectorAnimation(4200);
-    return;
-  }
-  if (!('speechSynthesis' in window)) {
-    console.warn('SpeechSynthesis no está disponible en este entorno.');
+    if (typeof options.onComplete === 'function') setTimeout(options.onComplete, 400);
     return;
   }
 
-  try {
-    window.speechSynthesis.cancel(); // Cancelar cualquier audio anterior
-    if (typeof window.speechSynthesis.resume === 'function') {
-      window.speechSynthesis.resume();
-    }
-
-    const style = options.ttsStyle || currentChatOverlayState.ttsStyle || 'equipo';
-    const phrase = options.rawPhrase || formatButlerSpeech(text, user, style);
-    const utterance = new SpeechSynthesisUtterance(phrase);
-
-    utterance.lang = 'es-ES';
-    // Modulación servicial: ritmo pausado (0.93x) y tono barítono distinguido (0.82)
-    utterance.rate = typeof options.ttsRate === 'number' ? options.ttsRate : (currentChatOverlayState.ttsRate || 0.93);
-    utterance.pitch = typeof options.ttsPitch === 'number' ? options.ttsPitch : (currentChatOverlayState.ttsPitch || 0.82);
-    utterance.volume = 1.0;
-
-    const voiceName = options.ttsVoiceName || currentChatOverlayState.ttsVoiceName || '';
-    const butlerVoice = findBestButlerVoice(voiceName);
-    if (butlerVoice) {
-      utterance.voice = butlerVoice;
-    }
-
-    utterance.onstart = () => {
-      if (chatHudTtsIndicator) chatHudTtsIndicator.classList.add('is-speaking');
-      startCornerAudioVectorAnimation(12000);
-    };
-
-    utterance.onboundary = () => {
-      boostCornerAudioVector(0.75);
-    };
-
-    utterance.onend = () => {
-      if (chatHudTtsIndicator) chatHudTtsIndicator.classList.remove('is-speaking');
-      stopCornerAudioVectorAnimation();
-      if (typeof options.onComplete === 'function') options.onComplete();
-    };
-
-    utterance.onerror = (e) => {
-      console.warn('TTS error:', e);
-      if (chatHudTtsIndicator) chatHudTtsIndicator.classList.remove('is-speaking');
-      stopCornerAudioVectorAnimation();
-      if (typeof options.onComplete === 'function') options.onComplete();
-    };
-
-    startCornerAudioVectorAnimation(12000);
-    window.speechSynthesis.speak(utterance);
-  } catch (err) {
-    console.error('Error al reproducir TTS:', err);
-    stopCornerAudioVectorAnimation();
+  const style = options.ttsStyle || currentChatOverlayState.ttsStyle || 'equipo';
+  const phrase = (options.rawPhrase || formatButlerSpeech(text, user, style) || '').trim();
+  if (!phrase) {
     if (typeof options.onComplete === 'function') options.onComplete();
+    return;
   }
+
+  if (options.interrupt) {
+    stopAllOverlayTts();
+  }
+
+  const token = ttsPlaybackToken;
+  ttsQueue.push({ phrase, options, token });
+  processTtsQueue();
 }
 
 // Aviso TTS y Vector de Audio en esquina inferior derecha cuando un usuario solicita entrar en la sala
@@ -1305,11 +1659,12 @@ socket.on('multicam-join-request-tts-start', (payload) => {
       socket.emit('multicam-join-request-tts-complete', { roomId, peerId: peer.id });
     };
 
-    // Respaldo de seguridad por si el navegador bloquea el evento onend de speechSynthesis
-    const safetyTimer = setTimeout(finishJoinTts, 5500);
+    // Respaldo de seguridad por si el navegador bloquea el evento de fin del TTS
+    const safetyTimer = setTimeout(finishJoinTts, 7500);
 
     playTTS('', '', {
       rawPhrase: phrase,
+      chime: true,
       ttsRate: currentChatOverlayState.ttsRate || 0.93,
       ttsPitch: currentChatOverlayState.ttsPitch || 0.82,
       ttsVoiceName: currentChatOverlayState.ttsVoiceName || '',
@@ -1325,21 +1680,23 @@ socket.on('multicam-join-request-tts-ended', () => {
   stopCornerAudioVectorAnimation();
 });
 
-// Recibir nuevo anuncio o comando de chat
+// Recibir nuevo anuncio o mensaje destacado del chat
 socket.on('chat-announcement', (payload) => {
   if (!streamBottomChat || !payload) return;
 
-  // No mostrar anuncios ni reproducir TTS sobre escenas de pantalla completa ni tabla VS
-  if (isSceneActive || isVsActive) {
+  // No mostrar anuncios de Kick sobre escenas de pantalla completa ni tabla VS (pero sí permitir pruebas manuales de TTS)
+  if ((isSceneActive || isVsActive) && !payload.isTest) {
     return;
   }
 
   if (chatDismissTimeout) clearTimeout(chatDismissTimeout);
 
+  const isBotAlert = Boolean(payload.isBotAlert || payload.source === 'kickbot');
+  const isHighlightedKick = Boolean(payload.isHighlighted && (payload.source === 'kick' || isBotAlert));
   streamBottomChat.classList.remove('is-mod-special');
-  if (chatHudIcon) chatHudIcon.textContent = '📢';
-  if (chatHudTitle) chatHudTitle.textContent = 'ANUNCIO DESTACADO';
-  if (chatAvatarIcon) chatAvatarIcon.textContent = '💬';
+  if (chatHudIcon) chatHudIcon.textContent = payload.customIcon || (isHighlightedKick ? '⭐' : '📢');
+  if (chatHudTitle) chatHudTitle.textContent = payload.customTitle || (isHighlightedKick ? 'MENSAJE DESTACADO' : 'ANUNCIO DESTACADO');
+  if (chatAvatarIcon) chatAvatarIcon.textContent = payload.customIcon || (isHighlightedKick ? '⭐' : '💬');
 
   if (chatHudUsername) chatHudUsername.textContent = payload.user || '@espectador';
   if (chatHudMessage) chatHudMessage.textContent = payload.text || '';
@@ -1352,9 +1709,13 @@ socket.on('chat-announcement', (payload) => {
   // Mostrar recuadro inferior (visible sobre el mosaico de multicam y cámaras)
   streamBottomChat.classList.add('is-active');
 
-  // Si TTS está habilitado, pronunciar
+  // Si TTS está habilitado, emitir timbre y pronunciar en vivo
   if (payload.tts !== false && currentChatOverlayState.ttsEnabled !== false) {
     playTTS(payload.text, payload.user, {
+      rawPhrase: payload.rawTtsPhrase || '',
+      chime: true,
+      isHighlighted: isHighlightedKick,
+      interrupt: Boolean(payload.isTest),
       ttsStyle: payload.ttsStyle,
       ttsRate: payload.ttsRate,
       ttsPitch: payload.ttsPitch,
@@ -1366,6 +1727,15 @@ socket.on('chat-announcement', (payload) => {
   chatDismissTimeout = setTimeout(() => {
     streamBottomChat.classList.remove('is-active');
   }, 12000);
+});
+
+socket.on('stop-chat-tts', () => {
+  if (chatDismissTimeout) clearTimeout(chatDismissTimeout);
+  if (streamBottomChat) {
+    streamBottomChat.classList.remove('is-active');
+    streamBottomChat.classList.remove('is-mod-special');
+  }
+  stopAllOverlayTts();
 });
 
 // Recibir TTS Especial exclusivo de MODS (hablar en el stream)
@@ -1392,6 +1762,7 @@ socket.on('mod-tts-announcement', (payload) => {
   // Formatear locución especial para MODS y leerla siempre por TTS
   const cleanUser = (payload.user || 'Moderación').replace(/^@/, '').replace(/_/g, ' ').trim();
   const cleanText = (payload.text || '')
+    .replace(/\[emote:\d+:([^\]]+)\]/gi, '')
     .replace(/https?:\/\/\S+/gi, 'un enlace web')
     .replace(/([a-zA-ZáéíóúÁÉÍÓÚñÑ])\1{3,}/g, '$1$1')
     .replace(/([?!.,;:]){2,}/g, '$1')
@@ -1406,6 +1777,9 @@ socket.on('mod-tts-announcement', (payload) => {
 
   playTTS('', '', {
     rawPhrase,
+    chime: true,
+    isHighlighted: true,
+    interrupt: true,
     ttsRate: typeof payload.ttsRate === 'number' ? payload.ttsRate : (currentChatOverlayState.ttsRate || 0.93),
     ttsPitch: typeof payload.ttsPitch === 'number' ? payload.ttsPitch : (currentChatOverlayState.ttsPitch || 0.82),
     ttsVoiceName: payload.ttsVoiceName || currentChatOverlayState.ttsVoiceName || ''
@@ -1423,10 +1797,7 @@ socket.on('stop-mod-tts', () => {
     streamBottomChat.classList.remove('is-active');
     streamBottomChat.classList.remove('is-mod-special');
   }
-  if ('speechSynthesis' in window) {
-    try { window.speechSynthesis.cancel(); } catch (e) {}
-  }
-  stopCornerAudioVectorAnimation();
+  stopAllOverlayTts();
 });
 
 
@@ -1579,13 +1950,18 @@ const isOverlayEmbeddedPreview = new URLSearchParams(window.location.search).get
 
 function syncAllOverlayAudioState() {
   const globalMuted = !!(isMasterMuted || multicamSettingsCurrent.audioMutedOverall || isOverlayEmbeddedPreview);
-  if (isMasterMuted || multicamSettingsCurrent.audioMutedOverall || isOverlayEmbeddedPreview) {
-    if ('speechSynthesis' in window) {
+  if (isMasterMuted || multicamSettingsCurrent.audioMutedOverall) {
+    if (typeof stopAllOverlayTts === 'function') {
+      stopAllOverlayTts();
+    } else if ('speechSynthesis' in window) {
       try { window.speechSynthesis.cancel(); } catch (e) {}
     }
-    if (chatHudTtsIndicator) chatHudTtsIndicator.classList.remove('is-speaking');
-    if (isMasterMuted || multicamSettingsCurrent.audioMutedOverall) {
-      stopCornerAudioVectorAnimation();
+  } else if (isOverlayEmbeddedPreview) {
+    if (obsTtsAudio) {
+      try { obsTtsAudio.pause(); } catch (e) {}
+    }
+    if ('speechSynthesis' in window) {
+      try { window.speechSynthesis.cancel(); } catch (e) {}
     }
   }
 
@@ -2263,7 +2639,9 @@ function isObsMusicEffectivelyMuted() {
 function getTargetObsMusicVolume() {
   if (isObsMusicEffectivelyMuted()) return 0;
   const vol = typeof currentObsMusicState.volume === 'number' ? currentObsMusicState.volume : 75;
-  return Math.max(0, Math.min(1, vol / 100));
+  const baseVol = Math.max(0, Math.min(1, vol / 100));
+  // Atenuar música de fondo automáticamente mientras el bot TTS habla para máxima claridad
+  return isTtsAudioSpeaking ? Number((baseVol * 0.22).toFixed(3)) : baseVol;
 }
 
 function stopObsMusicFadeTimer() {
@@ -2409,6 +2787,9 @@ function showOverlayAudioUnlockPrompt() {
     document.body.appendChild(banner);
     banner.addEventListener('click', () => {
       banner.remove();
+      if (typeof replayPendingBlockedTts === 'function') {
+        replayPendingBlockedTts();
+      }
       if (obsMusicAudio && currentObsMusicState.isPlaying) {
         obsMusicAudio.muted = isObsMusicEffectivelyMuted();
         obsMusicAudio.volume = 0;
@@ -2428,6 +2809,9 @@ function clearOverlayAudioUnlockPrompt() {
 ['click', 'pointerdown', 'keydown', 'touchstart'].forEach((evtName) => {
   window.addEventListener(evtName, () => {
     clearOverlayAudioUnlockPrompt();
+    if (typeof replayPendingBlockedTts === 'function') {
+      replayPendingBlockedTts();
+    }
     if (!isOverlayEmbeddedPreview && obsMusicAudio && currentObsMusicState.isPlaying && obsMusicAudio.paused && !activeMusicFadeMode) {
       obsMusicAudio.muted = isObsMusicEffectivelyMuted();
       obsMusicAudio.volume = 0;

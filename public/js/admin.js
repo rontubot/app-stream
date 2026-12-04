@@ -237,6 +237,14 @@ const iconToggleMonitor = document.getElementById('icon-toggle-monitor');
 
 // Deck de Presentadores y Modales
 const presentersGrid = document.getElementById('presenters-grid');
+const inputPresentersSearch = document.getElementById('input-presenters-search');
+const btnClearPresentersSearch = document.getElementById('btn-clear-presenters-search');
+const presentersDeckCounter = document.getElementById('presenters-deck-counter');
+const presentersPagination = document.getElementById('presenters-pagination');
+const presentersPaginationInfo = document.getElementById('presenters-pagination-info');
+const presentersPageNumbers = document.getElementById('presenters-page-numbers');
+const btnPresentersPrev = document.getElementById('btn-presenters-prev');
+const btnPresentersNext = document.getElementById('btn-presenters-next');
 const btnOpenCreateModal = document.getElementById('btn-open-create-modal');
 const presenterModal = document.getElementById('presenter-modal');
 const btnCloseModal = document.getElementById('btn-close-modal');
@@ -1330,12 +1338,170 @@ if (btnSaveAndLaunchFight) {
 }
 
 // ============================================================
-// RENDERIZAR DECK DE PRESENTADORES
+// RENDERIZAR DECK DE PRESENTADORES (CON BUSCADOR Y PAGINACIÓN 9 EN 9)
 // ============================================================
+const PRESENTERS_PER_PAGE = 9;
+let presentersSearchQuery = '';
+let presentersCurrentPage = 1;
+
+function normalizePresenterSearchText(value) {
+  return String(value || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+}
+
+function getFilteredPresenters() {
+  const normalizedQuery = normalizePresenterSearchText(presentersSearchQuery);
+  if (!normalizedQuery) return presentersList;
+
+  const tokens = normalizedQuery.split(/\s+/).filter(Boolean);
+  return presentersList.filter((p) => {
+    const haystack = normalizePresenterSearchText(
+      `${p.name || ''} ${p.nickname || ''} ${p.handle || ''} ${p.role || ''} ${p.platformName || ''}`
+    );
+    return tokens.every(token => haystack.includes(token));
+  });
+}
+
+function buildPaginationSequence(currentPage, totalPages) {
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, i) => i + 1);
+  }
+  const pages = [1];
+  const start = Math.max(2, currentPage - 1);
+  const end = Math.min(totalPages - 1, currentPage + 1);
+
+  if (start > 2) pages.push('...');
+  for (let p = start; p <= end; p++) pages.push(p);
+  if (end < totalPages - 1) pages.push('...');
+  pages.push(totalPages);
+  return pages;
+}
+
+function goToPresentersPage(nextPage, shouldScroll = false) {
+  const filtered = getFilteredPresenters();
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PRESENTERS_PER_PAGE));
+  presentersCurrentPage = Math.max(1, Math.min(totalPages, nextPage));
+  renderPresentersGrid();
+
+  if (shouldScroll && inputPresentersSearch) {
+    const rect = inputPresentersSearch.getBoundingClientRect();
+    if (rect.top < 70) {
+      inputPresentersSearch.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }
+}
+
+function updatePresentersDeckControls(totalAll, totalFiltered, startIdx, endIdx, totalPages) {
+  if (btnClearPresentersSearch) {
+    btnClearPresentersSearch.classList.toggle('hidden', !presentersSearchQuery.trim());
+  }
+
+  if (presentersDeckCounter) {
+    if (totalAll === 0) {
+      presentersDeckCounter.textContent = '0 presentadores';
+    } else if (presentersSearchQuery.trim()) {
+      presentersDeckCounter.textContent = totalFiltered === 0
+        ? `0 coincidencias de ${totalAll}`
+        : `Mostrando ${startIdx + 1}–${endIdx} de ${totalFiltered} (total ${totalAll})`;
+    } else {
+      presentersDeckCounter.textContent = `Mostrando ${startIdx + 1}–${endIdx} de ${totalAll}`;
+    }
+  }
+
+  if (!presentersPagination) return;
+
+  if (totalFiltered === 0 || totalPages <= 1) {
+    presentersPagination.classList.add('hidden');
+    presentersPagination.classList.remove('flex');
+    return;
+  }
+
+  presentersPagination.classList.remove('hidden');
+  presentersPagination.classList.add('flex');
+
+  if (presentersPaginationInfo) {
+    presentersPaginationInfo.textContent = `Página ${presentersCurrentPage} de ${totalPages} • ${PRESENTERS_PER_PAGE} por página`;
+  }
+
+  if (btnPresentersPrev) {
+    btnPresentersPrev.disabled = presentersCurrentPage <= 1;
+  }
+  if (btnPresentersNext) {
+    btnPresentersNext.disabled = presentersCurrentPage >= totalPages;
+  }
+
+  if (presentersPageNumbers) {
+    presentersPageNumbers.innerHTML = '';
+    const sequence = buildPaginationSequence(presentersCurrentPage, totalPages);
+    sequence.forEach((item) => {
+      if (item === '...') {
+        const dots = document.createElement('span');
+        dots.className = 'px-1.5 text-xs font-mono text-gray-500 select-none';
+        dots.textContent = '…';
+        presentersPageNumbers.appendChild(dots);
+        return;
+      }
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = String(item);
+      const isActive = item === presentersCurrentPage;
+      btn.className = isActive
+        ? 'min-w-[30px] h-8 px-2 rounded-lg bg-cyber-green text-black font-chakra font-extrabold text-xs shadow-[0_0_12px_rgba(0,255,102,0.35)] transition-all cursor-default'
+        : 'min-w-[30px] h-8 px-2 rounded-lg bg-cyber-card border border-cyber-border hover:border-cyber-green text-gray-300 hover:text-white font-chakra font-bold text-xs transition-all cursor-pointer';
+      if (!isActive) {
+        btn.addEventListener('click', () => goToPresentersPage(item, true));
+      }
+      presentersPageNumbers.appendChild(btn);
+    });
+  }
+}
+
+if (inputPresentersSearch) {
+  inputPresentersSearch.addEventListener('input', (e) => {
+    presentersSearchQuery = e.target.value || '';
+    presentersCurrentPage = 1;
+    renderPresentersGrid();
+  });
+}
+
+if (btnClearPresentersSearch) {
+  btnClearPresentersSearch.addEventListener('click', () => {
+    presentersSearchQuery = '';
+    presentersCurrentPage = 1;
+    if (inputPresentersSearch) {
+      inputPresentersSearch.value = '';
+      inputPresentersSearch.focus();
+    }
+    renderPresentersGrid();
+  });
+}
+
+if (btnPresentersPrev) {
+  btnPresentersPrev.addEventListener('click', () => {
+    if (presentersCurrentPage > 1) {
+      goToPresentersPage(presentersCurrentPage - 1, true);
+    }
+  });
+}
+
+if (btnPresentersNext) {
+  btnPresentersNext.addEventListener('click', () => {
+    const totalPages = Math.max(1, Math.ceil(getFilteredPresenters().length / PRESENTERS_PER_PAGE));
+    if (presentersCurrentPage < totalPages) {
+      goToPresentersPage(presentersCurrentPage + 1, true);
+    }
+  });
+}
+
 function renderPresentersGrid() {
   presentersGrid.innerHTML = '';
 
   if (presentersList.length === 0) {
+    updatePresentersDeckControls(0, 0, 0, 0, 1);
     presentersGrid.innerHTML = `
       <div class="col-span-full p-8 text-center bg-cyber-dark border border-dashed border-cyber-border rounded-xl text-gray-400">
         <i data-lucide="users" class="w-8 h-8 mx-auto mb-2 text-gray-500"></i>
@@ -1347,7 +1513,49 @@ function renderPresentersGrid() {
     return;
   }
 
-  presentersList.forEach((p) => {
+  const filteredList = getFilteredPresenters();
+  const totalPages = Math.max(1, Math.ceil(filteredList.length / PRESENTERS_PER_PAGE));
+  if (presentersCurrentPage > totalPages) presentersCurrentPage = totalPages;
+  if (presentersCurrentPage < 1) presentersCurrentPage = 1;
+
+  if (filteredList.length === 0) {
+    updatePresentersDeckControls(presentersList.length, 0, 0, 0, 1);
+    const emptyDiv = document.createElement('div');
+    emptyDiv.className = 'col-span-full p-8 text-center bg-cyber-dark border border-dashed border-cyber-border rounded-xl text-gray-400 space-y-2';
+    emptyDiv.innerHTML = `
+      <i data-lucide="search-x" class="w-8 h-8 mx-auto text-gray-500"></i>
+      <p class="font-chakra text-sm uppercase text-gray-300">No se encontraron presentadores</p>
+      <p class="text-xs text-gray-500" id="presenters-empty-query-label"></p>
+      <button type="button" id="btn-empty-clear-search" class="mt-2 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-cyber-green/15 hover:bg-cyber-green hover:text-black border border-cyber-green/40 text-cyber-green font-chakra font-bold text-xs uppercase transition-all cursor-pointer">
+        <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+        <span>Limpiar búsqueda</span>
+      </button>
+    `;
+    presentersGrid.appendChild(emptyDiv);
+    const queryLabel = emptyDiv.querySelector('#presenters-empty-query-label');
+    if (queryLabel) {
+      queryLabel.textContent = `Sin coincidencias para "${presentersSearchQuery.trim()}".`;
+    }
+    const btnReset = emptyDiv.querySelector('#btn-empty-clear-search');
+    if (btnReset) {
+      btnReset.addEventListener('click', () => {
+        presentersSearchQuery = '';
+        presentersCurrentPage = 1;
+        if (inputPresentersSearch) inputPresentersSearch.value = '';
+        renderPresentersGrid();
+      });
+    }
+    refreshIcons();
+    return;
+  }
+
+  const startIdx = (presentersCurrentPage - 1) * PRESENTERS_PER_PAGE;
+  const endIdx = Math.min(startIdx + PRESENTERS_PER_PAGE, filteredList.length);
+  const pageItems = filteredList.slice(startIdx, endIdx);
+
+  updatePresentersDeckControls(presentersList.length, filteredList.length, startIdx, endIdx, totalPages);
+
+  pageItems.forEach((p) => {
     const isLiveLeft = currentLiveState.left && currentLiveState.left.isVisible && currentLiveState.left.presenter && currentLiveState.left.presenter.id === p.id;
     const isLiveRight = currentLiveState.right && currentLiveState.right.isVisible && currentLiveState.right.presenter && currentLiveState.right.presenter.id === p.id;
     const isQueuedLeft = currentLiveState.queue && currentLiveState.queue.left && currentLiveState.queue.left.id === p.id;
@@ -1581,6 +1789,9 @@ presenterForm.addEventListener('submit', (e) => {
     presentersList[existingIdx] = presenterData;
   } else {
     presentersList.push(presenterData);
+    if (!presentersSearchQuery.trim()) {
+      presentersCurrentPage = Math.max(1, Math.ceil(presentersList.length / PRESENTERS_PER_PAGE));
+    }
   }
   saveToLocalStorage();
   updateSelectOptions();
@@ -2189,6 +2400,7 @@ if (btnPreviewVoiceSample) {
       user: 'BirraVerde',
       text: 'Prueba de voz en el overlay de OBS',
       tts: true,
+      isTest: true,
       ttsStyle: selectTtsStyle ? selectTtsStyle.value : 'equipo',
       ttsRate: selectTtsRate ? parseFloat(selectTtsRate.value) : 0.93,
       ttsPitch: selectTtsPitch ? parseFloat(selectTtsPitch.value) : 0.82,
@@ -2216,6 +2428,7 @@ if (btnSendAnnouncement) {
       user: user,
       text: text,
       tts: currentLiveState.chatOverlay ? currentLiveState.chatOverlay.ttsEnabled !== false : true,
+      isTest: true,
       ttsStyle: style,
       ttsRate: rate,
       ttsPitch: pitch,
@@ -2257,7 +2470,12 @@ socket.on('kick-chat-status', (status) => {
 });
 
 socket.on('chat-announcement', (payload) => {
-  if (payload && payload.source === 'kick') {
+  if (!payload) return;
+  if (payload.source === 'kickbot') {
+    const icon = payload.customIcon || '🔔';
+    const label = payload.customTitle || payload.prefix || 'ALERTA KICKBOT';
+    showToast(`${icon} ${label}: ${payload.user}`);
+  } else if (payload.source === 'kick') {
     showToast(`📢 Anuncio de Kick (${payload.user}): "${payload.text}"`);
   }
 });

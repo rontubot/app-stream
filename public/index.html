@@ -516,8 +516,64 @@
         </div>
       </div>
 
-      <!-- Grid Cards (Responsive: 1 col móvil, 2 col tablet, 3 col desktop) -->
+      <!-- Barra de Búsqueda y Contador del Deck -->
+      <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-cyber-dark/80 border border-cyber-border rounded-xl p-3">
+        <div class="relative flex-1">
+          <i data-lucide="search" class="w-4 h-4 text-cyber-green absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+          <input
+            type="text"
+            id="input-presenters-search"
+            placeholder="Buscar presentador por nombre, apodo, @usuario o rol..."
+            autocomplete="off"
+            class="w-full bg-cyber-card border border-cyber-border hover:border-cyber-green/60 focus:border-cyber-green rounded-lg pl-9 pr-9 py-2 text-xs sm:text-sm text-white placeholder-gray-500 font-rajdhani font-semibold focus:outline-none transition-colors"
+          >
+          <button
+            id="btn-clear-presenters-search"
+            type="button"
+            class="hidden absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-gray-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+            title="Limpiar búsqueda"
+          >
+            <i data-lucide="x" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+
+        <div class="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+          <span id="presenters-deck-counter" class="px-2.5 py-1.5 rounded-lg bg-cyber-card border border-cyber-border text-[11px] font-mono text-gray-300">
+            0 presentadores
+          </span>
+        </div>
+      </div>
+
+      <!-- Grid Cards (Responsive: 1 col móvil, 2 col tablet, 3 col desktop — 9 por página) -->
       <div id="presenters-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+
+      <!-- Controles de Paginación (9 en 9) -->
+      <div id="presenters-pagination" class="hidden flex-col sm:flex-row items-center justify-between gap-3 bg-cyber-dark/80 border border-cyber-border rounded-xl px-4 py-3">
+        <div id="presenters-pagination-info" class="text-xs font-mono text-gray-400">
+          Página 1 de 1
+        </div>
+        <div class="flex items-center gap-1.5 flex-wrap justify-center">
+          <button
+            id="btn-presenters-prev"
+            type="button"
+            class="px-3 py-1.5 rounded-lg bg-cyber-card border border-cyber-border hover:border-cyber-green text-gray-300 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:border-cyber-border text-xs font-chakra font-bold uppercase flex items-center gap-1 transition-all cursor-pointer"
+          >
+            <i data-lucide="chevron-left" class="w-3.5 h-3.5"></i>
+            <span>Anterior</span>
+          </button>
+
+          <div id="presenters-page-numbers" class="flex items-center gap-1"></div>
+
+          <button
+            id="btn-presenters-next"
+            type="button"
+            class="px-3 py-1.5 rounded-lg bg-cyber-card border border-cyber-border hover:border-cyber-green text-gray-300 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:border-cyber-border text-xs font-chakra font-bold uppercase flex items-center gap-1 transition-all cursor-pointer"
+          >
+            <span>Siguiente</span>
+            <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+      </div>
     </section>
 
     </div> <!-- Fin tab-panel-main -->
