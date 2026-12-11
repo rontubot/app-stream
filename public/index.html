@@ -702,20 +702,20 @@
             </div>
           </div>
 
-          <!-- Tarjeta 3: Sistema de Preguntas (Estilo ¿Quién Quiere Ser Millonario?) -->
-          <div id="card-scene-quiz" class="scene-catalog-card group cursor-pointer bg-cyber-card border border-cyber-border hover:border-amber-400 rounded-xl p-4 transition-all duration-200 hover:shadow-[0_0_20px_rgba(251,191,36,0.18)] flex flex-col justify-between relative overflow-hidden">
-            <div class="absolute -right-8 -bottom-8 w-24 h-24 bg-amber-500/10 rounded-full blur-xl pointer-events-none group-hover:bg-amber-500/20 transition-all"></div>
+          <!-- Tarjeta 3: Sistema de Trivia En Vivo BirraVerde -->
+          <div id="card-scene-quiz" class="scene-catalog-card group cursor-pointer bg-cyber-card border border-cyber-border hover:border-cyber-green rounded-xl p-4 transition-all duration-200 hover:shadow-[0_0_20px_rgba(0,255,102,0.18)] flex flex-col justify-between relative overflow-hidden">
+            <div class="absolute -right-8 -bottom-8 w-24 h-24 bg-cyber-green/10 rounded-full blur-xl pointer-events-none group-hover:bg-cyber-green/20 transition-all"></div>
 
             <div>
               <div class="flex items-start justify-between gap-3 mb-3">
-                <div class="w-14 h-14 rounded-xl bg-black/60 border border-cyber-border flex items-center justify-center p-1.5 shrink-0 group-hover:border-amber-400/60 transition-colors">
-                  <div class="w-9 h-9 rounded-lg bg-amber-400/10 border border-amber-400 flex items-center justify-center text-amber-400 shadow-[0_0_12px_rgba(251,191,36,0.3)]">
+                <div class="w-14 h-14 rounded-xl bg-black/60 border border-cyber-border flex items-center justify-center p-1.5 shrink-0 group-hover:border-cyber-green/60 transition-colors">
+                  <div class="w-9 h-9 rounded-lg bg-cyber-green/10 border border-cyber-green flex items-center justify-center text-cyber-green shadow-[0_0_12px_rgba(0,255,102,0.3)]">
                     <i data-lucide="help-circle" class="w-5 h-5"></i>
                   </div>
                 </div>
                 <div class="flex flex-col items-end gap-1">
-                  <span class="px-2 py-0.5 rounded bg-amber-400/20 text-amber-300 text-[10px] font-mono font-bold border border-amber-400/40 uppercase">
-                    ESTILO MILLONARIO
+                  <span class="px-2 py-0.5 rounded bg-cyber-green/20 text-cyber-green text-[10px] font-mono font-bold border border-cyber-green/40 uppercase">
+                    TRIVIA BIRRAVERDE
                   </span>
                   <span id="badge-quiz-status" class="px-2 py-0.5 rounded bg-gray-800 text-gray-400 text-[10px] font-mono border border-gray-700">
                     DISPONIBLE
@@ -723,19 +723,19 @@
                 </div>
               </div>
 
-              <h4 class="text-base font-bold font-chakra text-white group-hover:text-amber-400 transition-colors uppercase tracking-wide">
-                Preguntas Millonario
+              <h4 class="text-base font-bold font-chakra text-white group-hover:text-cyber-green transition-colors uppercase tracking-wide">
+                Trivia En Vivo • Equipos
               </h4>
               <p class="text-xs text-gray-400 mt-1 line-clamp-2 leading-relaxed">
-                HUD de pregunta con 4 opciones (A, B, C, D) estilo ¿Quién Quiere Ser Millonario?, revelación de respuesta correcta y control en OBS.
+                HUD oficial de preguntas BirraVerde (Anime y Juegos), modo juego activo por equipos (2 a 4 grupos) con botón de emergencia móvil y marcador en OBS.
               </p>
             </div>
 
             <div class="pt-4 mt-3 border-t border-cyber-border/60 flex items-center justify-between">
               <span id="card-quiz-count" class="text-[11px] text-gray-400 font-mono flex items-center gap-1">
-                <i data-lucide="list-checks" class="w-3.5 h-3.5 text-amber-400"></i> <span id="label-quiz-saved-count">Preguntas listas</span>
+                <i data-lucide="list-checks" class="w-3.5 h-3.5 text-cyber-green"></i> <span id="label-quiz-saved-count">Preguntas listas</span>
               </span>
-              <button id="btn-toggle-quiz-panel" type="button" class="px-3 py-1.5 rounded-lg bg-amber-400/10 border border-amber-400/40 hover:bg-amber-400 hover:text-black text-amber-300 text-xs font-chakra font-bold transition-all flex items-center gap-1.5">
+              <button id="btn-toggle-quiz-panel" type="button" class="px-3 py-1.5 rounded-lg bg-cyber-green/10 border border-cyber-green/40 hover:bg-cyber-green hover:text-black text-cyber-green text-xs font-chakra font-bold transition-all flex items-center gap-1.5">
                 <span id="text-toggle-quiz-panel">ABRIR CONSOLA</span>
                 <i data-lucide="chevron-down" id="icon-toggle-quiz-panel" class="w-3.5 h-3.5"></i>
               </button>
@@ -1140,25 +1140,25 @@
            MÓDULO DE LA ESCENA: SISTEMA DE PREGUNTAS ESTILO ¿QUIÉN QUIERE SER MILLONARIO?
            ============================================================ -->
       <div id="scene-module-quiz" class="hidden">
-        <section class="bg-gradient-to-br from-cyber-dark via-[#0a1322] to-[#121007] border border-amber-400/50 rounded-xl p-4 sm:p-6 shadow-[0_0_30px_rgba(251,191,36,0.14)] space-y-5 relative overflow-hidden animate-in fade-in slide-in-from-top-4 duration-300">
+        <section class="bg-gradient-to-br from-cyber-dark via-[#07110d] to-[#060c09] border border-cyber-green/50 rounded-xl p-4 sm:p-6 shadow-[0_0_30px_rgba(0,255,102,0.12)] space-y-5 relative overflow-hidden animate-in fade-in slide-in-from-top-4 duration-300">
 
-          <!-- Cabecera de la Consola de Preguntas Millonario -->
+          <!-- Cabecera de la Consola de Trivia BirraVerde -->
           <div class="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 pb-4 border-b border-cyber-border/70">
             <div class="flex items-center gap-3">
-              <div class="w-12 h-12 rounded-xl bg-amber-400/15 border-2 border-amber-400 flex items-center justify-center text-amber-400 shadow-[0_0_15px_rgba(251,191,36,0.3)] shrink-0">
+              <div class="w-12 h-12 rounded-xl bg-cyber-green/15 border-2 border-cyber-green flex items-center justify-center text-cyber-green shadow-[0_0_15px_rgba(0,255,102,0.3)] shrink-0">
                 <i data-lucide="help-circle" class="w-6 h-6"></i>
               </div>
               <div>
                 <div class="flex items-center gap-2 flex-wrap">
                   <h2 class="text-sm sm:text-base font-bold font-chakra uppercase tracking-wide text-white">
-                    CONSOLA: SISTEMA DE PREGUNTAS (ESTILO ¿QUIÉN QUIERE SER MILLONARIO?)
+                    CONSOLA: SISTEMA DE TRIVIA EN VIVO • BIRRAVERDE
                   </h2>
-                  <span class="px-2 py-0.5 rounded bg-amber-400/20 text-amber-300 text-[10px] font-mono font-bold border border-amber-400/40 uppercase">
-                    4 OPCIONES (A, B, C, D)
+                  <span class="px-2 py-0.5 rounded bg-cyber-green/20 text-cyber-green text-[10px] font-mono font-bold border border-cyber-green/40 uppercase">
+                    ANIME &amp; JUEGOS • EQUIPOS
                   </span>
                 </div>
                 <p class="text-[11px] text-gray-400 mt-0.5">
-                  Escribe la pregunta y sus 4 opciones, selecciona cuál es la correcta, muéstrala en OBS normal, revela la respuesta correcta cuando quieras y muestra u oculta el HUD.
+                  Controla las preguntas en el HUD oficial de BirraVerde en OBS, gestiona el juego activo por equipos y el botón de emergencia desde teléfonos.
                 </p>
               </div>
             </div>
@@ -1592,9 +1592,9 @@
             <div class="lg:col-span-5 space-y-4 flex flex-col justify-between">
 
               <!-- Tarjeta de Vista Previa Rápida del HUD en OBS -->
-              <div class="bg-cyber-black/70 border border-sky-500/40 rounded-xl p-4 space-y-3 shadow-inner">
+              <div class="bg-cyber-black/70 border border-cyber-green/40 rounded-xl p-4 space-y-3 shadow-inner">
                 <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-cyber-border">
-                  <span class="text-xs font-chakra font-bold text-sky-400 uppercase flex items-center gap-1.5">
+                  <span class="text-xs font-chakra font-bold text-cyber-green uppercase flex items-center gap-1.5">
                     <i data-lucide="monitor" class="w-4 h-4 shrink-0"></i>
                     <span>VISTA PREVIA DE PREGUNTA ACTIVA EN OBS</span>
                   </span>
@@ -1603,34 +1603,34 @@
                   </span>
                 </div>
 
-                <!-- Mini Simulación Hexagonal Estilo Millonario -->
-                <div class="bg-[#060d18] border border-sky-500/50 rounded-xl p-3 space-y-2.5">
-                  <div class="text-[10px] font-chakra font-bold text-amber-300 text-center uppercase tracking-wider truncate" id="quiz-mini-preview-cat">
-                    ¿QUIÉN QUIERE SER MILLONARIO? • BIRRAVERDE
+                <!-- Mini Simulación Táctica BirraVerde -->
+                <div class="bg-[#050a08] border border-cyber-green/45 rounded-xl p-3 space-y-2.5">
+                  <div class="text-[10px] font-chakra font-bold text-cyber-green text-center uppercase tracking-wider truncate" id="quiz-mini-preview-cat">
+                    TRIVIA EN VIVO • BIRRAVERDE
                   </div>
-                  <div class="bg-[#0b192e] border border-sky-400/60 rounded-lg px-3 py-2 text-center text-xs sm:text-sm font-rajdhani font-extrabold text-white uppercase break-words" id="quiz-mini-preview-q">
+                  <div class="bg-[#0a130f] border border-cyber-green/60 border-b-2 border-b-cyber-green rounded-lg px-3 py-2 text-center text-xs sm:text-sm font-rajdhani font-extrabold text-white uppercase break-words" id="quiz-mini-preview-q">
                     ¿EN QUÉ PLATAFORMA SE TRANSMITE OFICIALMENTE LA VELADA DEL CAOS?
                   </div>
                   <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs font-rajdhani font-bold">
-                    <div id="quiz-mini-opt-A" class="px-2.5 py-1.5 rounded-lg bg-[#0c1a30] border border-sky-500/40 text-gray-200 truncate">
-                      <span class="text-amber-400 font-chakra font-extrabold mr-1">◆ A:</span>
+                    <div id="quiz-mini-opt-A" class="px-2.5 py-1.5 rounded-lg bg-[#09120e] border border-cyber-green/35 text-gray-200 truncate">
+                      <span class="text-cyber-green font-chakra font-extrabold mr-1">[A]</span>
                       <span id="quiz-mini-text-A">En el canal oficial de BirraVerde en Kick</span>
                     </div>
-                    <div id="quiz-mini-opt-B" class="px-2.5 py-1.5 rounded-lg bg-[#0c1a30] border border-sky-500/40 text-gray-200 truncate">
-                      <span class="text-amber-400 font-chakra font-extrabold mr-1">◆ B:</span>
+                    <div id="quiz-mini-opt-B" class="px-2.5 py-1.5 rounded-lg bg-[#09120e] border border-cyber-green/35 text-gray-200 truncate">
+                      <span class="text-cyber-green font-chakra font-extrabold mr-1">[B]</span>
                       <span id="quiz-mini-text-B">Por televisión por cable tradicional</span>
                     </div>
-                    <div id="quiz-mini-opt-C" class="px-2.5 py-1.5 rounded-lg bg-[#0c1a30] border border-sky-500/40 text-gray-200 truncate">
-                      <span class="text-amber-400 font-chakra font-extrabold mr-1">◆ C:</span>
+                    <div id="quiz-mini-opt-C" class="px-2.5 py-1.5 rounded-lg bg-[#09120e] border border-cyber-green/35 text-gray-200 truncate">
+                      <span class="text-cyber-green font-chakra font-extrabold mr-1">[C]</span>
                       <span id="quiz-mini-text-C">Solo por radio AM</span>
                     </div>
-                    <div id="quiz-mini-opt-D" class="px-2.5 py-1.5 rounded-lg bg-[#0c1a30] border border-sky-500/40 text-gray-200 truncate">
-                      <span class="text-amber-400 font-chakra font-extrabold mr-1">◆ D:</span>
+                    <div id="quiz-mini-opt-D" class="px-2.5 py-1.5 rounded-lg bg-[#09120e] border border-cyber-green/35 text-gray-200 truncate">
+                      <span class="text-cyber-green font-chakra font-extrabold mr-1">[D]</span>
                       <span id="quiz-mini-text-D">En ninguna plataforma</span>
                     </div>
                   </div>
                   <!-- Explicación visible para el Host en la Vista Previa -->
-                  <div id="quiz-mini-preview-explanation-box" class="mt-2 pt-2 border-t border-sky-500/30 text-[11px] text-emerald-300/95 font-sans leading-relaxed">
+                  <div id="quiz-mini-preview-explanation-box" class="mt-2 pt-2 border-t border-cyber-green/25 text-[11px] text-emerald-300/95 font-sans leading-relaxed">
                     <strong class="text-cyber-green font-chakra uppercase">💡 Explicación Host:</strong>
                     <span id="quiz-mini-preview-explanation" class="text-gray-200">Rock Lee llega hasta la quinta de las ocho puertas internas para ejecutar el Loto Inverso.</span>
                   </div>

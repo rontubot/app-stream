@@ -5640,9 +5640,9 @@ function syncQuizAdminUI(quiz) {
     } else if (selectedOpt === letter) {
       box.className = `px-2.5 py-1.5 rounded-lg bg-amber-500/35 border-2 border-amber-400 text-white truncate ${hideBox ? 'hidden' : ''}`;
     } else if (letter === correctOpt) {
-      box.className = `px-2.5 py-1.5 rounded-lg bg-[#0c1a30] border border-cyber-green/50 text-gray-200 truncate ${hideBox ? 'hidden' : ''}`;
+      box.className = `px-2.5 py-1.5 rounded-lg bg-[#09120e] border border-cyber-green/60 text-gray-200 truncate ${hideBox ? 'hidden' : ''}`;
     } else {
-      box.className = `px-2.5 py-1.5 rounded-lg bg-[#0c1a30] border border-sky-500/30 text-gray-300 truncate ${hideBox ? 'hidden' : ''}`;
+      box.className = `px-2.5 py-1.5 rounded-lg bg-[#09120e] border border-cyber-green/25 text-gray-300 truncate ${hideBox ? 'hidden' : ''}`;
     }
   });
 
