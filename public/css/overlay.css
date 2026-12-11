@@ -3148,7 +3148,7 @@ body.multicam-grid-active #stream-top-hud {
    ============================================================ */
 .millionaire-quiz-hud {
   position: fixed;
-  bottom: 12px;
+  bottom: 14px;
   left: 0;
   width: 100vw;
   z-index: 4800;
@@ -3211,8 +3211,8 @@ body.quiz-hud-active .slot-wrapper {
 .quiz-category-pill {
   display: inline-flex;
   align-items: center;
-  gap: 15px;
-  padding: 8px 26px 8px 16px;
+  gap: 14px;
+  padding: 7px 26px 7px 14px;
   background:
     radial-gradient(ellipse at 25% 50%, rgba(0, 255, 102, 0.14) 0%, transparent 65%),
     linear-gradient(135deg, rgba(6, 10, 13, 0.98) 0%, rgba(12, 22, 18, 0.96) 100%);
@@ -3320,7 +3320,7 @@ body.quiz-hud-active .slot-wrapper {
   box-shadow: 0 0 16px rgba(0, 255, 102, 0.85);
 }
 
-/* Fila Principal de la Pregunta (Más compacta y más abajo) */
+/* Fila Principal de la Pregunta (Tamaño equilibrado y abajo en pantalla) */
 .quiz-question-row {
   position: relative;
   z-index: 2;
@@ -3328,7 +3328,7 @@ body.quiz-hud-active .slot-wrapper {
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 
 .quiz-wing-line {
@@ -3337,23 +3337,23 @@ body.quiz-hud-active .slot-wrapper {
 
 /* Marco Exterior Chamfered BirraVerde */
 .quiz-question-hex-border {
-  width: 1140px;
-  max-width: 82vw;
+  width: 1280px;
+  max-width: 86vw;
   padding: 2px;
   background: linear-gradient(135deg, #00ff66 0%, rgba(0, 255, 102, 0.35) 35%, rgba(255, 255, 255, 0.22) 50%, rgba(0, 255, 102, 0.35) 65%, #00ff66 100%);
-  clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 14px, 100% calc(100% - 14px), calc(100% - 14px) 100%, 14px 100%, 0 calc(100% - 14px), 0 14px);
-  filter: drop-shadow(0 10px 24px rgba(0, 0, 0, 0.9)) drop-shadow(0 0 18px rgba(0, 255, 102, 0.2));
+  clip-path: polygon(15px 0, calc(100% - 15px) 0, 100% 15px, 100% calc(100% - 15px), calc(100% - 15px) 100%, 15px 100%, 0 calc(100% - 15px), 0 15px);
+  filter: drop-shadow(0 12px 26px rgba(0, 0, 0, 0.9)) drop-shadow(0 0 18px rgba(0, 255, 102, 0.2));
 }
 
 .quiz-question-hex {
   position: relative;
   width: 100%;
-  min-height: 58px;
-  padding: 11px 32px;
+  min-height: 70px;
+  padding: 14px 36px;
   background:
     radial-gradient(ellipse at 50% 0%, rgba(0, 255, 102, 0.12) 0%, transparent 65%),
     linear-gradient(135deg, rgba(6, 10, 13, 0.98) 0%, rgba(12, 20, 18, 0.96) 55%, rgba(6, 11, 10, 0.98) 100%);
-  clip-path: polygon(13px 0, calc(100% - 13px) 0, 100% 13px, 100% calc(100% - 13px), calc(100% - 13px) 100%, 13px 100%, 0 calc(100% - 13px), 0 13px);
+  clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 14px, 100% calc(100% - 14px), calc(100% - 14px) 100%, 14px 100%, 0 calc(100% - 14px), 0 14px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3366,8 +3366,8 @@ body.quiz-hud-active .slot-wrapper {
   content: '';
   position: absolute;
   bottom: 0;
-  left: 14px;
-  right: 14px;
+  left: 16px;
+  right: 16px;
   height: 2.5px;
   background: linear-gradient(90deg, transparent 0%, #00ff66 30%, #a7f3d0 50%, #00ff66 70%, transparent 100%);
   opacity: 0.85;
@@ -3398,26 +3398,26 @@ body.quiz-hud-active .slot-wrapper {
   color: #ffffff;
   font-family: 'Rajdhani', sans-serif;
   font-weight: 800;
-  font-size: 22px;
+  font-size: 26px;
   line-height: 1.18;
-  letter-spacing: 0.8px;
+  letter-spacing: 0.9px;
   text-transform: uppercase;
   text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95), 0 0 14px rgba(0, 255, 102, 0.14);
 }
 
 .quiz-question-text.is-long-text {
-  font-size: 18.5px;
+  font-size: 22px;
 }
 
-/* Grid 2x2 de las 4 Opciones (Más compactas y estilizadas) */
+/* Grid 2x2 de las 4 Opciones */
 .quiz-options-grid {
   position: relative;
   z-index: 2;
-  width: 1140px;
-  max-width: 82vw;
+  width: 1280px;
+  max-width: 86vw;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 9px;
 }
 
 .quiz-options-row {
@@ -3425,7 +3425,7 @@ body.quiz-hud-active .slot-wrapper {
   width: 100%;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  gap: 12px;
 }
 
 .quiz-row-line {
@@ -3468,21 +3468,21 @@ body.quiz-hud-active .slot-wrapper {
   width: 100%;
   padding: 1.5px;
   background: linear-gradient(135deg, rgba(0, 255, 102, 0.65) 0%, rgba(255, 255, 255, 0.14) 50%, rgba(0, 255, 102, 0.45) 100%);
-  clip-path: polygon(11px 0, calc(100% - 11px) 0, 100% 11px, 100% calc(100% - 11px), calc(100% - 11px) 100%, 11px 100%, 0 calc(100% - 11px), 0 11px);
-  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.85));
+  clip-path: polygon(12px 0, calc(100% - 12px) 0, 100% 12px, 100% calc(100% - 12px), calc(100% - 12px) 100%, 12px 100%, 0 calc(100% - 12px), 0 12px);
+  filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.85));
   transition: all 0.28s ease;
 }
 
 .quiz-option-hex {
   position: relative;
   width: 100%;
-  min-height: 48px;
-  padding: 7px 16px;
+  min-height: 56px;
+  padding: 8px 18px;
   background: linear-gradient(135deg, rgba(6, 10, 13, 0.96) 0%, rgba(13, 21, 19, 0.94) 100%);
-  clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px), 0 10px);
+  clip-path: polygon(11px 0, calc(100% - 11px) 0, 100% 11px, 100% calc(100% - 11px), calc(100% - 11px) 100%, 11px 100%, 0 calc(100% - 11px), 0 11px);
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
   transition: background 0.28s ease;
   backdrop-filter: blur(16px);
 }
@@ -3499,8 +3499,8 @@ body.quiz-hud-active .slot-wrapper {
 }
 
 .quiz-opt-letter {
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -3510,7 +3510,7 @@ body.quiz-hud-active .slot-wrapper {
   color: #00ff66;
   font-family: 'Chakra Petch', sans-serif;
   font-weight: 800;
-  font-size: 17px;
+  font-size: 19px;
   letter-spacing: 0.5px;
   text-shadow: 0 0 10px rgba(0, 255, 102, 0.7);
   transition: all 0.25s ease;
@@ -3521,7 +3521,7 @@ body.quiz-hud-active .slot-wrapper {
   color: #f8fafc;
   font-family: 'Rajdhani', sans-serif;
   font-weight: 700;
-  font-size: 19px;
+  font-size: 22px;
   line-height: 1.15;
   letter-spacing: 0.5px;
   text-shadow: 0 2px 5px rgba(0, 0, 0, 0.9);
@@ -3788,12 +3788,57 @@ body.quiz-hud-active .slot-wrapper {
 
 body.scene-active .quiz-obs-scoreboard,
 body.vs-active .quiz-obs-scoreboard,
-body.scene-active .quiz-obs-winner-banner,
-body.vs-active .quiz-obs-winner-banner,
 body.scene-active .quiz-obs-screen-edge-glow,
 body.vs-active .quiz-obs-screen-edge-glow {
   opacity: 0 !important;
   visibility: hidden !important;
+}
+
+.quiz-obs-team-card-wrap {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  transform-origin: top left;
+  transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.35s ease, filter 0.35s ease;
+}
+
+.quiz-obs-corner-right .quiz-obs-team-card-wrap {
+  transform-origin: top right;
+}
+
+.quiz-obs-team-card-wrap.is-winner-wrap {
+  transform: translateY(18px) scale(1.22);
+  z-index: 10;
+}
+
+.quiz-obs-team-card-wrap.is-runner-up {
+  opacity: 0.45;
+  filter: saturate(0.55);
+}
+
+/* Corona flotante brillante encima del recuadro del equipo ganador */
+.quiz-obs-corner-crown {
+  position: absolute;
+  top: -24px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  font-size: 36px;
+  line-height: 1;
+  filter:
+    drop-shadow(0 0 12px rgba(251, 191, 36, 0.95))
+    drop-shadow(0 4px 10px rgba(0, 0, 0, 0.9));
+  animation: obsCornerCrownFloat 1.4s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+
+@keyframes obsCornerCrownFloat {
+  0% {
+    transform: translateX(-50%) translateY(0) rotate(-4deg) scale(1);
+  }
+  100% {
+    transform: translateX(-50%) translateY(-6px) rotate(4deg) scale(1.1);
+  }
 }
 
 .quiz-obs-team-card {
@@ -3813,12 +3858,87 @@ body.vs-active .quiz-obs-screen-edge-glow {
   display: flex;
   flex-direction: column;
   gap: 7px;
+  overflow: hidden;
   transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.25s, box-shadow 0.25s, opacity 0.25s, background 0.25s;
 }
 
 .quiz-obs-corner-right .quiz-obs-team-card {
   border-left: 2px solid rgba(0, 255, 102, 0.42);
   border-right: 5px solid var(--team-accent, #00ff66);
+}
+
+/* Estado GANADOR en la esquina: brillo dorado + color del equipo + destello animado */
+.quiz-obs-team-card.is-winner {
+  border-color: #fbbf24 !important;
+  border-left-color: #fbbf24;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(251, 191, 36, 0.32) 0%, transparent 72%),
+    radial-gradient(ellipse at 50% 100%, color-mix(in srgb, var(--team-accent, #00ff66) 28%, transparent) 0%, transparent 72%),
+    linear-gradient(135deg, rgba(10, 14, 12, 0.98) 0%, rgba(20, 18, 10, 0.97) 100%);
+  animation: obsWinnerCornerGlow 1.1s ease-in-out infinite alternate;
+}
+
+.quiz-obs-corner-right .quiz-obs-team-card.is-winner {
+  border-right-color: #fbbf24;
+}
+
+.quiz-obs-team-card.is-winner::after {
+  content: '';
+  position: absolute;
+  top: -50%;
+  left: -130%;
+  width: 55%;
+  height: 200%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.08) 38%,
+    rgba(251, 191, 36, 0.36) 50%,
+    rgba(255, 255, 255, 0.08) 62%,
+    transparent 100%
+  );
+  transform: rotate(24deg);
+  animation: shimmerSweep 2.6s infinite ease-in-out;
+  pointer-events: none;
+}
+
+@keyframes obsWinnerCornerGlow {
+  0% {
+    box-shadow:
+      0 18px 42px rgba(0, 0, 0, 0.92),
+      0 0 28px rgba(251, 191, 36, 0.8),
+      0 0 58px color-mix(in srgb, var(--team-accent, #00ff66) 65%, transparent),
+      inset 0 0 18px rgba(251, 191, 36, 0.22);
+    filter: brightness(1.04);
+  }
+  100% {
+    box-shadow:
+      0 20px 48px rgba(0, 0, 0, 0.96),
+      0 0 46px rgba(251, 191, 36, 1),
+      0 0 92px color-mix(in srgb, var(--team-accent, #00ff66) 85%, transparent),
+      inset 0 0 28px rgba(251, 191, 36, 0.35);
+    filter: brightness(1.18);
+  }
+}
+
+.quiz-obs-winner-players-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(251, 191, 36, 0.3);
+}
+
+.quiz-obs-winner-mini-pill {
+  padding: 2px 8px;
+  border-radius: 5px;
+  background: rgba(251, 191, 36, 0.16);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 11px;
+  font-weight: 800;
+  color: #fef08a;
+  text-transform: uppercase;
 }
 
 /* Estado activo: el recuadro del equipo se agranda y brilla con su color */
@@ -4089,19 +4209,60 @@ body.vs-active .quiz-obs-screen-edge-glow {
 @media (max-width: 1560px) {
   .quiz-question-hex-border,
   .quiz-options-grid {
-    width: 82vw;
+    width: 86vw;
   }
   .quiz-option-wrapper {
     width: 100%;
   }
   .quiz-game-main-title {
+    font-size: 24px;
+  }
+  .quiz-question-text {
     font-size: 23px;
+  }
+  .quiz-question-text.is-long-text {
+    font-size: 19.5px;
+  }
+  .quiz-opt-letter {
+    width: 32px;
+    height: 32px;
+    font-size: 17px;
+  }
+  .quiz-opt-text {
+    font-size: 19.5px;
+  }
+}
+
+@media (max-width: 1100px) {
+  .millionaire-quiz-hud {
+    bottom: 12px;
+  }
+  .quiz-game-main-title {
+    font-size: 20px;
+  }
+  .quiz-game-logo-wrap {
+    height: 42px;
+    min-width: 46px;
+  }
+  .quiz-game-logo-img {
+    height: 32px;
+  }
+  .quiz-question-hex {
+    min-height: 58px;
+    padding: 10px 26px;
   }
   .quiz-question-text {
     font-size: 19px;
   }
   .quiz-question-text.is-long-text {
     font-size: 16.5px;
+  }
+  .quiz-options-row {
+    gap: 10px;
+  }
+  .quiz-option-hex {
+    min-height: 48px;
+    padding: 7px 14px;
   }
   .quiz-opt-letter {
     width: 28px;
@@ -4110,47 +4271,6 @@ body.vs-active .quiz-obs-screen-edge-glow {
   }
   .quiz-opt-text {
     font-size: 17px;
-  }
-}
-
-@media (max-width: 1100px) {
-  .millionaire-quiz-hud {
-    bottom: 10px;
-  }
-  .quiz-game-main-title {
-    font-size: 19px;
-  }
-  .quiz-game-logo-wrap {
-    height: 40px;
-    min-width: 44px;
-  }
-  .quiz-game-logo-img {
-    height: 30px;
-  }
-  .quiz-question-hex {
-    min-height: 48px;
-    padding: 8px 22px;
-  }
-  .quiz-question-text {
-    font-size: 16px;
-  }
-  .quiz-question-text.is-long-text {
-    font-size: 14.5px;
-  }
-  .quiz-options-row {
-    gap: 8px;
-  }
-  .quiz-option-hex {
-    min-height: 42px;
-    padding: 6px 12px;
-  }
-  .quiz-opt-letter {
-    width: 26px;
-    height: 26px;
-    font-size: 14px;
-  }
-  .quiz-opt-text {
-    font-size: 15px;
   }
   .millionaire-quiz-hud.is-boolean-mode .quiz-row-1 .quiz-opt-text {
     font-size: 20px;

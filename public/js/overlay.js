@@ -2412,8 +2412,6 @@ const millionaireQuizHud = document.getElementById('millionaire-quiz-hud');
 const quizObsGameLogoWrap = document.getElementById('quiz-obs-game-logo-wrap');
 const quizObsGameLogo = document.getElementById('quiz-obs-game-logo');
 const quizObsCategoryText = document.getElementById('quiz-obs-category-text');
-const quizObsCategorySub = document.getElementById('quiz-obs-category-sub');
-const quizObsStatusTag = document.getElementById('quiz-obs-status-tag');
 const quizObsQuestion = document.getElementById('quiz-obs-question');
 
 const OBS_GAME_LOGOS = {
@@ -2619,13 +2617,10 @@ function updateMillionaireQuizHud(quizState, quizGameState = null) {
 
   millionaireQuizHud.classList.toggle('is-boolean-mode', isBoolean);
 
-  // Logo del Juego + Nombre Destacado + Sub-etiqueta
+  // Solo Logo del Juego + Nombre Destacado
   const headerMeta = resolveObsQuizHeaderMeta(quizState);
   if (quizObsCategoryText) {
     quizObsCategoryText.textContent = headerMeta.title;
-  }
-  if (quizObsCategorySub) {
-    quizObsCategorySub.textContent = headerMeta.sub;
   }
   if (quizObsGameLogo) {
     if (quizObsGameLogo.getAttribute('src') !== headerMeta.logoSrc) {
@@ -2635,32 +2630,6 @@ function updateMillionaireQuizHud(quizState, quizGameState = null) {
   }
   if (quizObsGameLogoWrap) {
     quizObsGameLogoWrap.classList.toggle('is-light-badge', !!headerMeta.lightBadge);
-  }
-
-  // Etiqueta de estado
-  const optAText = opts.A || 'VERDADERO';
-  const optBText = opts.B || 'FALSO';
-  if (quizObsStatusTag) {
-    if (showCorrect) {
-      if (isBoolean) {
-        const boolLabel = correctOpt === 'A' ? optAText : optBText;
-        quizObsStatusTag.textContent = `✓ RESPUESTA CORRECTA: ${boolLabel}`;
-      } else {
-        quizObsStatusTag.textContent = `✓ RESPUESTA CORRECTA: OPCIÓN ${correctOpt}`;
-      }
-    } else if (wrongOptionsList.length > 0) {
-      const lastWrong = wrongOptionsList[wrongOptionsList.length - 1];
-      quizObsStatusTag.textContent = `✕ ${lastWrong.teamName}: OPCIÓN ${lastWrong.option} INCORRECTA`;
-    } else if (selectedOpt) {
-      if (isBoolean) {
-        const selLabel = selectedOpt === 'A' ? optAText : optBText;
-        quizObsStatusTag.textContent = `OPCIÓN MARCADA: ${selLabel}`;
-      } else {
-        quizObsStatusTag.textContent = `OPCIÓN MARCADA: ${selectedOpt}`;
-      }
-    } else {
-      quizObsStatusTag.textContent = isBoolean ? `${optAText} O ${optBText}` : 'PREGUNTA EN VIVO';
-    }
   }
 
   // Texto de la Pregunta
@@ -2749,10 +2718,6 @@ function updateMillionaireQuizHud(quizState, quizGameState = null) {
 // ============================================================
 const quizObsScreenEdgeGlow = document.getElementById('quiz-obs-screen-edge-glow');
 const quizObsScoreboard = document.getElementById('quiz-obs-scoreboard');
-const quizObsWinnerBanner = document.getElementById('quiz-obs-winner-banner');
-const quizObsWinnerName = document.getElementById('quiz-obs-winner-name');
-const quizObsWinnerScore = document.getElementById('quiz-obs-winner-score');
-const quizObsWinnerPlayers = document.getElementById('quiz-obs-winner-players');
 
 let currentObsQuizGameState = null;
 let lastObsBuzzerEventId = null;
@@ -2840,30 +2805,45 @@ function updateQuizGameObsHud(quizGame, quizState) {
         : (quizGame.turnEndsAt ? Math.max(0, (quizGame.turnEndsAt - Date.now()) / 1000).toFixed(1) : totalSec.toFixed(1));
 
       const renderTeamSlot = (team, side) => {
-        const isTurn = quizGame.activeTurnTeamId === team.id && (quizGame.buzzerState === 'answering' || quizGame.buzzerState === 'paused');
-        const isLocked = lockedIds.includes(team.id);
+        const hasWinner = !!quizGame.winnerTeamId;
+        const isWinner = hasWinner && quizGame.winnerTeamId === team.id;
+        const isRunnerUp = hasWinner && !isWinner;
+        const isTurn = !hasWinner && quizGame.activeTurnTeamId === team.id && (quizGame.buzzerState === 'answering' || quizGame.buzzerState === 'paused');
+        const isLocked = !hasWinner && lockedIds.includes(team.id);
         const pct = Math.min(100, Math.round(((team.score || 0) / target) * 100));
-        const playersCount = Array.isArray(team.players) ? team.players.length : 0;
+        const players = Array.isArray(team.players) ? team.players : [];
+        const playersCount = players.length;
         const playerLabel = quizGame.buzzedByPlayer ? String(quizGame.buzzedByPlayer).toUpperCase() : 'EN TURNO';
-        const statusTxt = isTurn
-          ? (quizGame.buzzerState === 'paused' ? '⏸ PAUSADO' : (quizGame.isReboundTurn ? '⚡ REBOTE' : `🚨 ${escapeObsHtml(playerLabel)}`))
-          : isLocked
-            ? '✕ SIN TURNO'
-            : `${playersCount} JUG.`;
+        const statusTxt = isWinner
+          ? '👑 ¡GANADOR!'
+          : isTurn
+            ? (quizGame.buzzerState === 'paused' ? '⏸ PAUSADO' : (quizGame.isReboundTurn ? '⚡ REBOTE' : `🚨 ${escapeObsHtml(playerLabel)}`))
+            : isLocked
+              ? '✕ SIN TURNO'
+              : `${playersCount} JUG.`;
 
         const accent = escapeObsHtml(team.color || '#00ff66');
+        const crownHtml = isWinner ? `<div class="quiz-obs-corner-crown">👑</div>` : '';
+        const winnerPlayersHtml = (isWinner && players.length > 0)
+          ? `<div class="quiz-obs-winner-players-row">${players.map(p => `<span class="quiz-obs-winner-mini-pill">⭐ ${escapeObsHtml(p.name)}</span>`).join('')}</div>`
+          : '';
+
         const cardHtml = `
-          <div class="quiz-obs-team-card${isTurn ? ' is-active-turn' : ''}${isLocked ? ' is-locked-out' : ''}" style="--team-accent:${accent};">
-            <div class="quiz-obs-team-top">
-              <div class="quiz-obs-team-name">${escapeObsHtml(team.name)}</div>
-              <div class="quiz-obs-team-score">${team.score || 0}<span>/${target}</span></div>
-            </div>
-            <div class="quiz-obs-team-bar">
-              <div class="quiz-obs-team-bar-fill" style="width:${pct}%;"></div>
-            </div>
-            <div class="quiz-obs-team-sub">
-              <span>${statusTxt}</span>
-              <span>${pct}%</span>
+          <div class="quiz-obs-team-card-wrap${isWinner ? ' is-winner-wrap' : ''}${isRunnerUp ? ' is-runner-up' : ''}">
+            ${crownHtml}
+            <div class="quiz-obs-team-card${isWinner ? ' is-winner' : ''}${isTurn ? ' is-active-turn' : ''}${isLocked ? ' is-locked-out' : ''}" style="--team-accent:${accent};">
+              <div class="quiz-obs-team-top">
+                <div class="quiz-obs-team-name">${escapeObsHtml(team.name)}</div>
+                <div class="quiz-obs-team-score">${team.score || 0}<span>/${target}</span></div>
+              </div>
+              <div class="quiz-obs-team-bar">
+                <div class="quiz-obs-team-bar-fill" style="width:${pct}%;"></div>
+              </div>
+              <div class="quiz-obs-team-sub">
+                <span style="${isWinner ? 'color:#fde047;' : ''}">${statusTxt}</span>
+                <span>${pct}%</span>
+              </div>
+              ${winnerPlayersHtml}
             </div>
           </div>
         `;
@@ -2903,25 +2883,6 @@ function updateQuizGameObsHud(quizGame, quizState) {
       quizObsScoreboard.classList.add('is-visible');
     } else {
       quizObsScoreboard.classList.remove('is-visible');
-    }
-  }
-
-  // 2. Banner de Ganador (al llegar a la meta de puntos)
-  if (quizObsWinnerBanner) {
-    const winnerTeam = isEnabled && quizGame.winnerTeamId
-      ? activeTeams.find(t => t.id === quizGame.winnerTeamId)
-      : null;
-    if (winnerTeam) {
-      quizObsWinnerBanner.style.setProperty('--winner-accent', winnerTeam.color || '#00ff66');
-      if (quizObsWinnerName) quizObsWinnerName.textContent = winnerTeam.name;
-      if (quizObsWinnerScore) quizObsWinnerScore.textContent = `${winnerTeam.score} / ${target} PUNTOS`;
-      if (quizObsWinnerPlayers) {
-        const players = Array.isArray(winnerTeam.players) ? winnerTeam.players : [];
-        quizObsWinnerPlayers.innerHTML = players.map(p => `<span class="quiz-winner-player-pill">⭐ ${escapeObsHtml(p.name)}</span>`).join('');
-      }
-      quizObsWinnerBanner.classList.add('is-visible');
-    } else {
-      quizObsWinnerBanner.classList.remove('is-visible');
     }
   }
 }
