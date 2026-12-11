@@ -2501,12 +2501,12 @@ let lastQuizCorrectRevealedState = false;
 // MOTOR DE AUDIO REAL PARA CONCURSO DE PREGUNTAS (MP3 DE ESTUDIO)
 // ============================================================
 const OBS_QUIZ_SFX_CONFIG = {
-  buzz: { url: '/assets/sfx/buzzer-alert.mp3?v=2', volume: 0.9, maxDurationMs: 2600 },
-  rebound: { url: '/assets/sfx/rebound-alert.mp3?v=3', volume: 0.82, maxDurationMs: 1800 },
-  check: { url: '/assets/sfx/answer-correct.mp3?v=2', volume: 0.92, maxDurationMs: 3200 },
-  fail: { url: '/assets/sfx/answer-wrong.mp3?v=2', volume: 0.92, maxDurationMs: 2800 },
-  tick: { url: '/assets/sfx/countdown-tick.mp3?v=3', volume: 0.78, loop: true },
-  winner: { url: '/assets/sfx/winner-fanfare.mp3?v=2', volume: 0.95, maxDurationMs: 4200 }
+  buzz: { url: '/assets/sfx/buzzer-alert.mp3?v=4', volume: 0.65, maxDurationMs: 1800 },
+  rebound: { url: '/assets/sfx/rebound-alert.mp3?v=4', volume: 0.58, maxDurationMs: 1800 },
+  check: { url: '/assets/sfx/answer-correct.mp3?v=2', volume: 0.72, maxDurationMs: 3200 },
+  fail: { url: '/assets/sfx/answer-wrong.mp3?v=2', volume: 0.68, maxDurationMs: 2600 },
+  tick: { url: '/assets/sfx/countdown-tick.mp3?v=3', volume: 0.62, loop: true },
+  winner: { url: '/assets/sfx/winner-fanfare.mp3?v=2', volume: 0.78, maxDurationMs: 4200 }
 };
 
 const obsQuizSfxInstances = {};
