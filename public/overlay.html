@@ -394,10 +394,15 @@
     </div>
 
     <!-- ============================================================
-         MARCADOR Y ALERTA DE EMERGENCIA DEL JUEGO ACTIVO POR EQUIPOS (OBS)
+         CALADO DE BORDES DE PANTALLA POR COLOR DE EQUIPO (PULSO 1s AL TOMAR TURNO)
+         ============================================================ -->
+    <div id="quiz-obs-screen-edge-glow" class="quiz-obs-screen-edge-glow" aria-hidden="true"></div>
+
+    <!-- ============================================================
+         MARCADOR EN ESQUINAS + CRONÓMETRO LATERAL DE 10s (JUEGO ACTIVO OBS)
          ============================================================ -->
     <div id="quiz-obs-scoreboard" class="quiz-obs-scoreboard" aria-hidden="true">
-      <!-- Renderizado dinámico con los 2 a 4 equipos activos -->
+      <!-- Renderizado dinámico con los 2 a 4 equipos activos en las esquinas -->
     </div>
 
     <div id="quiz-obs-winner-banner" class="quiz-obs-winner-banner" aria-hidden="true">
@@ -408,28 +413,10 @@
     </div>
 
     <!-- ============================================================
-         ESCENA / HUD DE PREGUNTAS ESTILO ¿QUIÉN QUIERE SER MILLONARIO?
+         ESCENA / HUD DE PREGUNTAS (LÍNEA GRÁFICA BIRRAVERDE)
          ============================================================ -->
     <div id="millionaire-quiz-hud" class="millionaire-quiz-hud" aria-hidden="true">
       <div class="quiz-ambient-glow"></div>
-
-      <!-- Banner de Botón de Emergencia + Temporizador de 10s (Solo en Juego Activo) -->
-      <div id="quiz-obs-buzzer-banner" class="quiz-obs-buzzer-banner">
-        <div class="quiz-buzzer-banner-inner" id="quiz-obs-buzzer-inner">
-          <div class="quiz-buzzer-siren" id="quiz-obs-buzzer-icon">🚨</div>
-          <div class="quiz-buzzer-info">
-            <div class="quiz-buzzer-kicker" id="quiz-obs-buzzer-kicker">BOTÓN DE EMERGENCIA</div>
-            <div class="quiz-buzzer-headline" id="quiz-obs-buzzer-headline">¡PRESIONEN PARA RESPONDER!</div>
-          </div>
-          <div class="quiz-buzzer-timer-box" id="quiz-obs-timer-box">
-            <span class="quiz-buzzer-timer-digits" id="quiz-obs-timer-digits">10.0</span>
-            <span class="quiz-buzzer-timer-unit">SEG</span>
-          </div>
-        </div>
-        <div class="quiz-buzzer-progress-track" id="quiz-obs-timer-track">
-          <div class="quiz-buzzer-progress-fill" id="quiz-obs-timer-fill"></div>
-        </div>
-      </div>
 
       <!-- Barra Superior: Categoría / Ronda y Estado (Estilo HUD BirraVerde) -->
       <div class="quiz-top-meta-row">

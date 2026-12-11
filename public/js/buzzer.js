@@ -82,122 +82,142 @@ if (myIdentity.teamId) {
   selectedTeamId = myIdentity.teamId;
 }
 
+// ============================================================
+// MOTOR DE AUDIO REAL PARA TELÉFONOS (MP3 DE CONCURSO DE PREGUNTAS)
+// ============================================================
+const MOBILE_SFX_CONFIG = {
+  buzz: { url: '/assets/sfx/buzzer-alert.mp3', volume: 0.85, maxDurationMs: 1650 },
+  rebound: { url: '/assets/sfx/rebound-alert.mp3', volume: 0.85, maxDurationMs: 2200 },
+  check: { url: '/assets/sfx/answer-correct.mp3', volume: 0.9, maxDurationMs: 3000 },
+  fail: { url: '/assets/sfx/answer-wrong.mp3', volume: 0.9, maxDurationMs: 2400 },
+  tick: { url: '/assets/sfx/countdown-tick.mp3', volume: 0.55, maxDurationMs: 280 },
+  winner: { url: '/assets/sfx/winner-fanfare.mp3', volume: 0.95, maxDurationMs: 4200 }
+};
+
+const mobileSfxInstances = {};
+const mobileSfxTimers = {};
+let mobileAudioUnlocked = false;
+
+function initMobileSfxPool() {
+  Object.entries(MOBILE_SFX_CONFIG).forEach(([key, cfg]) => {
+    try {
+      const a = new Audio(cfg.url);
+      a.preload = 'auto';
+      a.volume = cfg.volume;
+      mobileSfxInstances[key] = a;
+    } catch (e) {}
+  });
+}
+initMobileSfxPool();
+
 function unlockAudio() {
+  if (mobileAudioUnlocked) return;
+  mobileAudioUnlocked = true;
+  // Desbloquear reproducción en iOS Safari / Android Chrome tras el primer toque del usuario
+  Object.entries(mobileSfxInstances).forEach(([key, audio]) => {
+    try {
+      const prevVol = audio.volume;
+      audio.muted = true;
+      const p = audio.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          audio.pause();
+          audio.currentTime = 0;
+          audio.muted = false;
+          audio.volume = prevVol;
+        }).catch(() => {
+          audio.muted = false;
+          audio.volume = prevVol;
+        });
+      } else {
+        audio.pause();
+        audio.currentTime = 0;
+        audio.muted = false;
+        audio.volume = prevVol;
+      }
+    } catch (e) {}
+  });
+}
+
+function stopMobileSfx(key) {
+  if (mobileSfxTimers[key]) {
+    clearTimeout(mobileSfxTimers[key]);
+    mobileSfxTimers[key] = null;
+  }
+  const a = mobileSfxInstances[key];
+  if (a) {
+    try {
+      a.pause();
+      a.currentTime = 0;
+    } catch (e) {}
+  }
+}
+
+function playMobileRealSfx(key) {
+  if (!soundEnabled) return;
+  const cfg = MOBILE_SFX_CONFIG[key];
+  if (!cfg) return;
+
+  if (key === 'check' || key === 'fail' || key === 'winner' || key === 'rebound') {
+    stopMobileSfx('buzz');
+    stopMobileSfx('tick');
+  }
+  stopMobileSfx(key);
+
   try {
-    const Ctx = window.AudioContext || window.webkitAudioContext;
-    if (!Ctx) return;
-    if (!audioCtx) audioCtx = new Ctx();
-    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const audio = mobileSfxInstances[key] || new Audio(cfg.url);
+    mobileSfxInstances[key] = audio;
+    audio.muted = false;
+    audio.volume = cfg.volume;
+    audio.currentTime = 0;
+    const p = audio.play();
+    if (p && typeof p.catch === 'function') {
+      p.catch(() => {});
+    }
+
+    if (cfg.maxDurationMs && cfg.maxDurationMs > 0) {
+      const fadeStart = Math.max(80, cfg.maxDurationMs - 160);
+      mobileSfxTimers[key] = setTimeout(() => {
+        const startVol = audio.volume;
+        let step = 0;
+        const steps = 5;
+        const fadeInt = setInterval(() => {
+          step++;
+          if (step >= steps) {
+            clearInterval(fadeInt);
+            stopMobileSfx(key);
+            audio.volume = cfg.volume;
+          } else {
+            audio.volume = Math.max(0, startVol * (1 - step / steps));
+          }
+        }, 30);
+      }, fadeStart);
+    }
   } catch (e) {}
 }
 
-// Sonido de Emergencia estilo concurso de preguntas (doble pulso klaxon)
 function playEmergencyAlarmSound() {
-  if (!soundEnabled) return;
-  try {
-    unlockAudio();
-    if (!audioCtx) return;
-    const now = audioCtx.currentTime;
-
-    [0, 0.24].forEach((offset) => {
-      const osc1 = audioCtx.createOscillator();
-      const osc2 = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-
-      osc1.type = 'sawtooth';
-      osc2.type = 'square';
-      osc1.frequency.setValueAtTime(660, now + offset);
-      osc1.frequency.exponentialRampToValueAtTime(880, now + offset + 0.16);
-      osc2.frequency.setValueAtTime(330, now + offset);
-      osc2.frequency.exponentialRampToValueAtTime(440, now + offset + 0.16);
-
-      gain.gain.setValueAtTime(0.001, now + offset);
-      gain.gain.linearRampToValueAtTime(0.24, now + offset + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.2);
-
-      osc1.connect(gain);
-      osc2.connect(gain);
-      gain.connect(audioCtx.destination);
-
-      osc1.start(now + offset);
-      osc2.start(now + offset);
-      osc1.stop(now + offset + 0.21);
-      osc2.stop(now + offset + 0.21);
-    });
-  } catch (e) {}
+  playMobileRealSfx('buzz');
 }
 
-// Sonido CHECK (respuesta correcta) en el teléfono
+function playReboundSound() {
+  playMobileRealSfx('rebound');
+}
+
 function playCheckSound() {
-  if (!soundEnabled) return;
-  try {
-    unlockAudio();
-    if (!audioCtx) return;
-    const now = audioCtx.currentTime;
-    const notes = [
-      { f: 659.25, s: 0.0, d: 0.13 },
-      { f: 880.00, s: 0.10, d: 0.15 },
-      { f: 1318.51, s: 0.20, d: 0.35 }
-    ];
-    notes.forEach(({ f, s, d }) => {
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(f, now + s);
-      gain.gain.setValueAtTime(0.001, now + s);
-      gain.gain.linearRampToValueAtTime(0.24, now + s + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + s + d);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start(now + s);
-      osc.stop(now + s + d + 0.02);
-    });
-  } catch (e) {}
+  playMobileRealSfx('check');
 }
 
-// Sonido FAIL (respuesta incorrecta / tiempo agotado) en el teléfono
 function playFailSound() {
-  if (!soundEnabled) return;
-  try {
-    unlockAudio();
-    if (!audioCtx) return;
-    const now = audioCtx.currentTime;
-    [0, 0.22].forEach((offset, idx) => {
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = 'sawtooth';
-      const base = idx === 0 ? 190 : 140;
-      osc.frequency.setValueAtTime(base, now + offset);
-      osc.frequency.linearRampToValueAtTime(base - 30, now + offset + 0.2);
-      gain.gain.setValueAtTime(0.001, now + offset);
-      gain.gain.linearRampToValueAtTime(0.22, now + offset + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.21);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start(now + offset);
-      osc.stop(now + offset + 0.22);
-    });
-  } catch (e) {}
+  playMobileRealSfx('fail');
 }
 
-function playBeep(freq = 740, dur = 0.09, vol = 0.14) {
-  if (!soundEnabled) return;
-  try {
-    unlockAudio();
-    if (!audioCtx) return;
-    const now = audioCtx.currentTime;
-    const osc = audioCtx.createOscillator();
-    const gain = audioCtx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(freq, now);
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(vol, now + 0.01);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
-    osc.connect(gain);
-    gain.connect(audioCtx.destination);
-    osc.start(now);
-    osc.stop(now + dur + 0.02);
-  } catch (e) {}
+function playWinnerSound() {
+  playMobileRealSfx('winner');
+}
+
+function playBeep() {
+  playMobileRealSfx('tick');
 }
 
 function vibratePhone(pattern) {
@@ -730,22 +750,31 @@ socket.on('quiz-buzzer-event', (evt) => {
   if (!evt || evt.id === lastPlayedEventId) return;
   lastPlayedEventId = evt.id;
 
-  if (evt.type === 'buzz' || evt.type === 'rebound') {
+  if (evt.type === 'buzz') {
     document.body.classList.remove('flash-emergency');
     void document.body.offsetWidth;
     document.body.classList.add('flash-emergency');
     playEmergencyAlarmSound();
     vibratePhone(evt.teamId === myIdentity.teamId ? [100, 40, 120] : 60);
+  } else if (evt.type === 'rebound') {
+    document.body.classList.remove('flash-emergency');
+    void document.body.offsetWidth;
+    document.body.classList.add('flash-emergency');
+    playReboundSound();
+    vibratePhone(evt.teamId === myIdentity.teamId ? [100, 40, 120] : 60);
   } else if (evt.type === 'armed' || evt.type === 'rebound_armed') {
-    playBeep(520, 0.08, 0.1);
+    playReboundSound();
     vibratePhone(35);
-  } else if (evt.type === 'answer_correct' || evt.type === 'correct' || evt.type === 'winner') {
+  } else if (evt.type === 'answer_correct' || evt.type === 'correct') {
     playCheckSound();
     vibratePhone([60, 40, 120]);
+  } else if (evt.type === 'winner') {
+    playWinnerSound();
+    vibratePhone([80, 40, 80, 40, 160]);
   } else if (evt.type === 'answer_wrong' || evt.type === 'all_expired') {
     playFailSound();
     vibratePhone([180, 60, 180]);
   } else if (evt.type === 'auto_reveal') {
-    playBeep(740, 0.14, 0.14);
+    playCheckSound();
   }
 });

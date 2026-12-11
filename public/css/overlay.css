@@ -3637,6 +3637,86 @@ body.quiz-hud-active .slot-wrapper {
 /* ============================================================
    JUEGO ACTIVO POR EQUIPOS: MARCADOR EN ESQUINAS, BOTÓN DE EMERGENCIA, 10s Y GANADOR (ESTILO BIRRAVERDE)
    ============================================================ */
+/* ============================================================
+   CALADO EN TODOS LOS BORDES DE PANTALLA (COLOR DEL EQUIPO • PULSO ~1 SEGUNDO)
+   ============================================================ */
+.quiz-obs-screen-edge-glow {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 4820;
+  pointer-events: none;
+  opacity: 0;
+  --edge-color: #00ff66;
+}
+
+.quiz-obs-screen-edge-glow::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 10px solid var(--edge-color);
+  opacity: 0;
+  box-sizing: border-box;
+}
+
+.quiz-obs-screen-edge-glow.is-flashing {
+  animation: quizScreenEdgeCalado 1.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.quiz-obs-screen-edge-glow.is-flashing::before {
+  animation: quizScreenEdgeFrame 1.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes quizScreenEdgeCalado {
+  0% {
+    opacity: 0;
+    box-shadow:
+      inset 0 0 0 0 color-mix(in srgb, var(--edge-color) 0%, transparent),
+      inset 0 0 0 0 color-mix(in srgb, var(--edge-color) 0%, transparent);
+  }
+  18% {
+    opacity: 1;
+    box-shadow:
+      inset 0 0 95px 30px color-mix(in srgb, var(--edge-color) 92%, transparent),
+      inset 0 0 190px 65px color-mix(in srgb, var(--edge-color) 52%, transparent);
+  }
+  48% {
+    opacity: 1;
+    box-shadow:
+      inset 0 0 155px 54px color-mix(in srgb, var(--edge-color) 96%, transparent),
+      inset 0 0 280px 105px color-mix(in srgb, var(--edge-color) 60%, transparent);
+  }
+  100% {
+    opacity: 0;
+    box-shadow:
+      inset 0 0 90px 16px color-mix(in srgb, var(--edge-color) 0%, transparent),
+      inset 0 0 160px 30px color-mix(in srgb, var(--edge-color) 0%, transparent);
+  }
+}
+
+@keyframes quizScreenEdgeFrame {
+  0% {
+    opacity: 0;
+    border-width: 2px;
+  }
+  20% {
+    opacity: 0.95;
+    border-width: 14px;
+  }
+  52% {
+    opacity: 0.9;
+    border-width: 20px;
+  }
+  100% {
+    opacity: 0;
+    border-width: 6px;
+  }
+}
+
+/* ============================================================
+   JUEGO ACTIVO POR EQUIPOS: MARCADOR GRANDE EN ESQUINAS + CRONÓMETRO LATERAL 10s (BIRRAVERDE)
+   ============================================================ */
 .quiz-obs-scoreboard {
   position: fixed;
   top: 24px;
@@ -3662,7 +3742,7 @@ body.quiz-hud-active .slot-wrapper {
 .quiz-obs-corner-stack {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
   pointer-events: none;
 }
 
@@ -3670,99 +3750,126 @@ body.quiz-hud-active .slot-wrapper {
   align-items: flex-end;
 }
 
+.quiz-obs-team-slot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  pointer-events: none;
+}
+
 body.scene-active .quiz-obs-scoreboard,
 body.vs-active .quiz-obs-scoreboard,
 body.scene-active .quiz-obs-winner-banner,
-body.vs-active .quiz-obs-winner-banner {
+body.vs-active .quiz-obs-winner-banner,
+body.scene-active .quiz-obs-screen-edge-glow,
+body.vs-active .quiz-obs-screen-edge-glow {
   opacity: 0 !important;
   visibility: hidden !important;
 }
 
 .quiz-obs-team-card {
   position: relative;
-  min-width: 235px;
-  max-width: 285px;
-  padding: 11px 18px;
+  min-width: 268px;
+  max-width: 320px;
+  padding: 14px 20px;
   background: linear-gradient(135deg, rgba(6, 10, 13, 0.97) 0%, rgba(13, 20, 18, 0.95) 100%);
-  border: 1.5px solid rgba(0, 255, 102, 0.42);
-  border-left: 4px solid var(--team-accent, #00ff66);
-  clip-path: polygon(12px 0, calc(100% - 12px) 0, 100% 12px, 100% calc(100% - 12px), calc(100% - 12px) 100%, 12px 100%, 0 calc(100% - 12px), 0 12px);
+  border: 2px solid rgba(0, 255, 102, 0.42);
+  border-left: 5px solid var(--team-accent, #00ff66);
+  clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 14px, 100% calc(100% - 14px), calc(100% - 14px) 100%, 14px 100%, 0 calc(100% - 14px), 0 14px);
   box-shadow:
-    0 12px 28px rgba(0, 0, 0, 0.85),
+    0 14px 32px rgba(0, 0, 0, 0.88),
     0 0 18px rgba(0, 255, 102, 0.14),
     inset 0 1px 0 rgba(255, 255, 255, 0.1);
   backdrop-filter: blur(18px);
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.25s, box-shadow 0.25s, opacity 0.25s;
+  gap: 7px;
+  transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.25s, box-shadow 0.25s, opacity 0.25s, background 0.25s;
 }
 
 .quiz-obs-corner-right .quiz-obs-team-card {
-  border-left: 1.5px solid rgba(0, 255, 102, 0.42);
-  border-right: 4px solid var(--team-accent, #00ff66);
+  border-left: 2px solid rgba(0, 255, 102, 0.42);
+  border-right: 5px solid var(--team-accent, #00ff66);
 }
 
+/* Estado activo: el recuadro del equipo se agranda y brilla con su color */
 .quiz-obs-team-card.is-active-turn {
-  transform: scale(1.06);
+  transform: scale(1.09);
   border-color: var(--team-accent, #00ff66);
+  background:
+    radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--team-accent, #00ff66) 28%, transparent) 0%, transparent 72%),
+    linear-gradient(135deg, rgba(6, 10, 13, 0.98) 0%, rgba(14, 22, 19, 0.97) 100%);
   box-shadow:
-    0 14px 32px rgba(0, 0, 0, 0.9),
-    0 0 28px color-mix(in srgb, var(--team-accent, #00ff66) 75%, transparent);
-  animation: obsTeamTurnPulse 0.85s infinite alternate;
+    0 16px 38px rgba(0, 0, 0, 0.92),
+    0 0 32px color-mix(in srgb, var(--team-accent, #00ff66) 90%, transparent),
+    0 0 64px color-mix(in srgb, var(--team-accent, #00ff66) 45%, transparent),
+    inset 0 0 18px color-mix(in srgb, var(--team-accent, #00ff66) 24%, transparent);
+  animation: obsTeamTurnPulse 0.78s infinite alternate;
 }
 
 @keyframes obsTeamTurnPulse {
-  from { filter: brightness(1); }
-  to { filter: brightness(1.16); }
+  from {
+    filter: brightness(1);
+    box-shadow:
+      0 16px 38px rgba(0, 0, 0, 0.92),
+      0 0 28px color-mix(in srgb, var(--team-accent, #00ff66) 85%, transparent),
+      0 0 56px color-mix(in srgb, var(--team-accent, #00ff66) 40%, transparent);
+  }
+  to {
+    filter: brightness(1.18);
+    box-shadow:
+      0 18px 42px rgba(0, 0, 0, 0.95),
+      0 0 42px color-mix(in srgb, var(--team-accent, #00ff66) 100%, transparent),
+      0 0 82px color-mix(in srgb, var(--team-accent, #00ff66) 60%, transparent);
+  }
 }
 
 .quiz-obs-team-card.is-locked-out {
-  opacity: 0.46;
-  filter: saturate(0.45);
+  opacity: 0.44;
+  filter: saturate(0.4);
 }
 
 .quiz-obs-team-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
 }
 
 .quiz-obs-team-name {
   font-family: 'Chakra Petch', sans-serif;
-  font-size: 16px;
+  font-size: 18px;
   font-weight: 800;
   color: var(--team-accent, #00ff66);
   text-transform: uppercase;
-  letter-spacing: 1px;
+  letter-spacing: 1.1px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95), 0 0 12px color-mix(in srgb, var(--team-accent, #00ff66) 45%, transparent);
 }
 
 .quiz-obs-team-score {
   font-family: 'Chakra Petch', sans-serif;
-  font-size: 24px;
+  font-size: 30px;
   font-weight: 800;
   color: #ffffff;
   line-height: 1;
-  text-shadow: 0 0 12px rgba(0, 255, 102, 0.45);
+  text-shadow: 0 0 14px color-mix(in srgb, var(--team-accent, #00ff66) 55%, transparent);
   flex-shrink: 0;
 }
 
 .quiz-obs-team-score span {
-  font-size: 12px;
+  font-size: 13px;
   color: #94a3b8;
   font-weight: 700;
 }
 
 .quiz-obs-team-bar {
   width: 100%;
-  height: 6px;
+  height: 7px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.12);
   overflow: hidden;
 }
 
@@ -3777,158 +3884,92 @@ body.vs-active .quiz-obs-winner-banner {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   font-family: 'Rajdhani', sans-serif;
-  font-size: 12px;
-  font-weight: 700;
-  color: #cbd5e1;
+  font-size: 13px;
+  font-weight: 800;
+  color: #e2e8f0;
   text-transform: uppercase;
   letter-spacing: 0.8px;
 }
 
-/* Banner de Botón de Emergencia + Cronómetro de 10s (Marco Táctico BirraVerde) */
-.quiz-obs-buzzer-banner {
-  position: relative;
-  z-index: 4;
-  margin-bottom: 10px;
-  min-width: 600px;
-  max-width: 90vw;
-  overflow: hidden;
-  background: linear-gradient(135deg, rgba(6, 10, 13, 0.97) 0%, rgba(12, 20, 18, 0.96) 100%);
-  border: 2px solid var(--buzzer-accent, #00ff66);
-  clip-path: polygon(16px 0, calc(100% - 16px) 0, 100% 16px, 100% calc(100% - 16px), calc(100% - 16px) 100%, 16px 100%, 0 calc(100% - 16px), 0 16px);
+/* Cronómetro de 10 segundos al lado del recuadro del equipo en turno */
+.quiz-obs-side-timer {
+  min-width: 112px;
+  padding: 10px 14px 8px;
+  background: linear-gradient(135deg, rgba(6, 10, 13, 0.98) 0%, rgba(12, 20, 18, 0.96) 100%);
+  border: 2px solid var(--team-accent, #00ff66);
+  clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px), 0 10px);
   box-shadow:
-    0 12px 32px rgba(0, 0, 0, 0.9),
-    0 0 26px color-mix(in srgb, var(--buzzer-accent, #00ff66) 45%, transparent);
+    0 12px 28px rgba(0, 0, 0, 0.9),
+    0 0 26px color-mix(in srgb, var(--team-accent, #00ff66) 65%, transparent);
   backdrop-filter: blur(18px);
-  display: none;
+  display: flex;
   flex-direction: column;
-  animation: buzzerSlidePop 0.32s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.quiz-obs-buzzer-banner.is-visible {
-  display: flex;
-}
-
-.quiz-obs-buzzer-banner.is-emergency-flash {
-  animation: buzzerEmergencyFlash 0.6s ease-out;
-}
-
-@keyframes buzzerSlidePop {
-  from { opacity: 0; transform: translateY(14px) scale(0.96); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
-
-@keyframes buzzerEmergencyFlash {
-  0%, 36% { filter: brightness(1.55); transform: scale(1.03); }
-  18%, 100% { filter: brightness(1); transform: scale(1); }
-}
-
-.quiz-buzzer-banner-inner {
-  display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 18px;
-  padding: 11px 26px;
-}
-
-.quiz-buzzer-siren {
-  font-size: 34px;
-  line-height: 1;
-  filter: drop-shadow(0 0 12px var(--buzzer-accent, #00ff66));
-  animation: sirenWobble 0.65s infinite alternate;
-  flex-shrink: 0;
-}
-
-@keyframes sirenWobble {
-  from { transform: rotate(-10deg) scale(1); }
-  to { transform: rotate(10deg) scale(1.1); }
-}
-
-.quiz-buzzer-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.quiz-buzzer-kicker {
-  font-family: 'Chakra Petch', sans-serif;
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 2px;
-  text-transform: uppercase;
-  color: var(--buzzer-accent, #00ff66);
-}
-
-.quiz-buzzer-headline {
-  font-family: 'Chakra Petch', sans-serif;
-  font-size: 25px;
-  font-weight: 800;
-  color: #ffffff;
-  text-transform: uppercase;
-  letter-spacing: 1px;
-  text-shadow: 0 3px 8px rgba(0, 0, 0, 0.9);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.quiz-buzzer-timer-box {
-  display: none;
-  align-items: baseline;
   gap: 5px;
-  padding: 6px 16px;
-  background: rgba(0, 0, 0, 0.65);
-  border: 1.5px solid var(--buzzer-accent, #00ff66);
-  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
-  flex-shrink: 0;
+  animation: sideTimerPop 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-.quiz-buzzer-timer-box.is-visible {
-  display: inline-flex;
+@keyframes sideTimerPop {
+  from {
+    opacity: 0;
+    transform: scale(0.82);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
-.quiz-buzzer-timer-digits {
+.quiz-obs-side-timer-row {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.quiz-obs-side-timer-digits {
   font-family: 'Chakra Petch', sans-serif;
-  font-size: 36px;
+  font-size: 34px;
   font-weight: 800;
   line-height: 1;
   color: #ffffff;
   font-variant-numeric: tabular-nums;
-  text-shadow: 0 0 14px var(--buzzer-accent, #00ff66);
+  text-shadow: 0 0 16px color-mix(in srgb, var(--team-accent, #00ff66) 80%, transparent);
 }
 
-.quiz-buzzer-timer-digits.is-urgent {
+.quiz-obs-side-timer-digits.is-urgent {
   color: #ef4444;
-  text-shadow: 0 0 20px rgba(239, 68, 68, 0.95);
+  text-shadow: 0 0 22px rgba(239, 68, 68, 0.95);
   animation: timerUrgentObs 0.4s infinite alternate;
 }
 
 @keyframes timerUrgentObs {
   from { transform: scale(1); }
-  to { transform: scale(1.1); }
+  to { transform: scale(1.12); }
 }
 
-.quiz-buzzer-timer-unit {
+.quiz-obs-side-timer-unit {
   font-family: 'Chakra Petch', sans-serif;
-  font-size: 13px;
+  font-size: 11px;
   font-weight: 800;
-  color: #94a3b8;
+  color: var(--team-accent, #00ff66);
+  letter-spacing: 0.8px;
 }
 
-.quiz-buzzer-progress-track {
+.quiz-obs-side-timer-track {
   width: 100%;
   height: 6px;
-  background: rgba(255, 255, 255, 0.08);
-  display: none;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
 }
 
-.quiz-buzzer-progress-track.is-visible {
-  display: block;
-}
-
-.quiz-buzzer-progress-fill {
+.quiz-obs-side-timer-fill {
   height: 100%;
   width: 100%;
-  background: linear-gradient(90deg, #ef4444 0%, #fbbf24 45%, #00ff66 100%);
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ef4444 0%, #fbbf24 45%, var(--team-accent, #00ff66) 100%);
   transition: width 0.08s linear;
 }
 
