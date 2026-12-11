@@ -31,6 +31,7 @@ const btnChangeTeam = document.getElementById('btn-change-team');
 const liveScoreboard = document.getElementById('live-scoreboard');
 const mobileQCat = document.getElementById('mobile-q-cat');
 const mobileQText = document.getElementById('mobile-q-text');
+const mobileOptionsGrid = document.getElementById('mobile-options-grid');
 const turnBanner = document.getElementById('turn-banner');
 const timerDisplay = document.getElementById('timer-display');
 const timerDigits = document.getElementById('timer-digits');
@@ -122,6 +123,59 @@ function playEmergencyAlarmSound() {
       osc2.start(now + offset);
       osc1.stop(now + offset + 0.21);
       osc2.stop(now + offset + 0.21);
+    });
+  } catch (e) {}
+}
+
+// Sonido CHECK (respuesta correcta) en el teléfono
+function playCheckSound() {
+  if (!soundEnabled) return;
+  try {
+    unlockAudio();
+    if (!audioCtx) return;
+    const now = audioCtx.currentTime;
+    const notes = [
+      { f: 659.25, s: 0.0, d: 0.13 },
+      { f: 880.00, s: 0.10, d: 0.15 },
+      { f: 1318.51, s: 0.20, d: 0.35 }
+    ];
+    notes.forEach(({ f, s, d }) => {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, now + s);
+      gain.gain.setValueAtTime(0.001, now + s);
+      gain.gain.linearRampToValueAtTime(0.24, now + s + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + s + d);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now + s);
+      osc.stop(now + s + d + 0.02);
+    });
+  } catch (e) {}
+}
+
+// Sonido FAIL (respuesta incorrecta / tiempo agotado) en el teléfono
+function playFailSound() {
+  if (!soundEnabled) return;
+  try {
+    unlockAudio();
+    if (!audioCtx) return;
+    const now = audioCtx.currentTime;
+    [0, 0.22].forEach((offset, idx) => {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sawtooth';
+      const base = idx === 0 ? 190 : 140;
+      osc.frequency.setValueAtTime(base, now + offset);
+      osc.frequency.linearRampToValueAtTime(base - 30, now + offset + 0.2);
+      gain.gain.setValueAtTime(0.001, now + offset);
+      gain.gain.linearRampToValueAtTime(0.22, now + offset + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.21);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now + offset);
+      osc.stop(now + offset + 0.22);
     });
   } catch (e) {}
 }
@@ -282,7 +336,12 @@ function renderLiveScreen(state) {
     liveScoreboard.appendChild(el);
   });
 
-  // Pregunta actual
+  // Pregunta actual y Opciones Disponibles (A, B, C, D)
+  const isMyTeamAnswering = qg.enabled && qg.buzzerState === 'answering' && qg.activeTurnTeamId === myIdentity.teamId && !qg.winnerTeamId;
+  const wrongOptionsList = Array.isArray(qg.wrongOptions) ? qg.wrongOptions : [];
+  const correctMeta = qg.correctAnswerMeta || null;
+  const isBoolean = quiz.type === 'boolean';
+
   if (quiz.isVisible && quiz.question) {
     mobileQCat.textContent = quiz.category || 'PREGUNTA EN VIVO';
     mobileQText.textContent = quiz.question;
@@ -293,6 +352,79 @@ function renderLiveScreen(state) {
       : 'El Host aún no ha activado el modo de juego en vivo';
   }
 
+  // Renderizar las opciones de respuesta en el teléfono
+  if (mobileOptionsGrid) {
+    if (quiz.isVisible && quiz.options && !qg.winnerTeamId) {
+      const letters = isBoolean ? ['A', 'B'] : ['A', 'B', 'C', 'D'];
+      const showCorrect = !!quiz.showCorrect;
+      mobileOptionsGrid.innerHTML = '';
+
+      letters.forEach((letter) => {
+        const text = (quiz.options && quiz.options[letter]) || (isBoolean ? (letter === 'A' ? 'VERDADERO' : 'FALSO') : `Opción ${letter}`);
+        const wrongPick = wrongOptionsList.find(w => w.option === letter);
+        const isCorrectOpt = showCorrect && letter === quiz.correctOption;
+        const canPick = isMyTeamAnswering && !wrongPick && !showCorrect;
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.disabled = !canPick;
+
+        let cls = 'mobile-opt-btn';
+        let tagHtml = '';
+        if (isCorrectOpt) {
+          cls += ' is-correct';
+          const who = (correctMeta && correctMeta.option === letter && correctMeta.teamName) ? `✓ ${escapeHtml(correctMeta.teamName)}` : '✓ CORRECTA';
+          tagHtml = `<span class="mobile-opt-tag">${who}</span>`;
+        } else if (wrongPick) {
+          cls += ' is-wrong';
+          tagHtml = `<span class="mobile-opt-tag">✕ ${escapeHtml(wrongPick.teamName || 'ERROR')}</span>`;
+        } else if (showCorrect) {
+          cls += ' is-dimmed';
+        } else if (canPick) {
+          cls += ' is-pickable';
+          tagHtml = `<span class="mobile-opt-tag">TOCAR</span>`;
+        }
+
+        btn.className = cls;
+        btn.innerHTML = `
+          <span class="mobile-opt-letter">${letter}</span>
+          <span class="mobile-opt-text">${escapeHtml(text)}</span>
+          ${tagHtml}
+        `;
+
+        if (canPick) {
+          btn.addEventListener('click', () => {
+            unlockAudio();
+            // Evitar doble clic inmediato
+            mobileOptionsGrid.querySelectorAll('button').forEach(b => { b.disabled = true; });
+            socket.emit('quiz-player-answer', {
+              playerId: myIdentity.playerId,
+              teamId: myIdentity.teamId,
+              option: letter
+            }, (res) => {
+              if (res && res.success) {
+                if (res.isCorrect) {
+                  vibratePhone([60, 40, 120]);
+                } else {
+                  vibratePhone([180, 60, 180]);
+                }
+              }
+            });
+          });
+        }
+
+        mobileOptionsGrid.appendChild(btn);
+      });
+
+      mobileOptionsGrid.classList.add('visible');
+      const useCompactGrid = !isMyTeamAnswering && !showCorrect && qg.buzzerState !== 'transition' && qg.buzzerState !== 'expired';
+      mobileOptionsGrid.classList.toggle('is-compact', useCompactGrid);
+    } else {
+      mobileOptionsGrid.classList.remove('visible', 'is-compact');
+      mobileOptionsGrid.innerHTML = '';
+    }
+  }
+
   // Estados del Botón de Emergencia
   const isMyTeamLocked = Array.isArray(qg.lockedOutTeamIds) && qg.lockedOutTeamIds.includes(myIdentity.teamId);
   const activeTeam = teams.find(t => t.id === qg.activeTurnTeamId);
@@ -301,6 +433,12 @@ function renderLiveScreen(state) {
   buzzerHousing.className = 'buzzer-housing';
   btnEmergencyBuzzer.className = 'buzzer-btn';
   turnBanner.className = 'turn-banner';
+
+  // Ocultar el botón circular durante el turno de respuesta de TU equipo o cuando ya hay respuesta revelada/transición,
+  // para que las opciones A/B/C/D queden cómodas al pulgar sin hacer scroll
+  if (isMyTeamAnswering || qg.buzzerState === 'transition' || qg.buzzerState === 'resolved' || qg.buzzerState === 'expired') {
+    buzzerHousing.classList.add('is-hidden');
+  }
 
   if (winnerTeam) {
     const weWon = winnerTeam.id === myIdentity.teamId;
@@ -363,12 +501,12 @@ function renderLiveScreen(state) {
       turnBanner.classList.add('state-my-turn');
       turnBanner.textContent = qg.buzzerState === 'paused'
         ? `⏸️ PAUSADO • TURNO DE ${activeTeam.name}`
-        : `🎤 ¡TU EQUIPO RESPONDE AHORA! (${qg.buzzedByPlayer || ''})`;
+        : `🎯 ¡TU EQUIPO RESPONDE! TOCA UNA OPCIÓN (${qg.buzzedByPlayer || ''})`;
       btnEmergencyBuzzer.classList.add('is-my-turn');
-      buzzerEmoji.textContent = '🎤';
-      buzzerMainText.textContent = '¡HABLA!';
-      buzzerSubText.textContent = qg.isReboundTurn ? 'Turno por rebote • ¡Responde rápido!' : `Presionó: ${qg.buzzedByPlayer || ''}`;
-      liveFooterHint.textContent = '¡Di tu respuesta al Host antes de que llegue a 0!';
+      buzzerEmoji.textContent = '🎯';
+      buzzerMainText.textContent = '¡ELIGE!';
+      buzzerSubText.textContent = qg.isReboundTurn ? 'Turno por rebote • ¡Marca tu respuesta!' : `Presionó: ${qg.buzzedByPlayer || ''}`;
+      liveFooterHint.textContent = '¡Toca la respuesta correcta arriba antes de que llegue a 0!';
     } else {
       turnBanner.classList.add('state-other-turn');
       turnBanner.textContent = `⏳ RESPONDE ${activeTeam.name} (${qg.buzzedByPlayer || ''})`;
@@ -380,28 +518,39 @@ function renderLiveScreen(state) {
     return;
   }
 
+  if (qg.buzzerState === 'transition') {
+    timerDisplay.classList.remove('visible');
+    turnBanner.classList.add('state-armed');
+    turnBanner.textContent = (qg.lastEvent && qg.lastEvent.message) || '❌ INCORRECTA • PASANDO TURNO AL OTRO EQUIPO...';
+    btnEmergencyBuzzer.disabled = true;
+    liveFooterHint.textContent = 'Prepárate para el turno de rebote...';
+    return;
+  }
+
   if (qg.buzzerState === 'resolved') {
     timerDisplay.classList.remove('visible');
     const roundWinTeam = teams.find(t => t.id === qg.roundWinnerTeamId);
     turnBanner.classList.add(roundWinTeam && roundWinTeam.id === myIdentity.teamId ? 'state-my-turn' : 'state-other-turn');
     turnBanner.textContent = roundWinTeam
-      ? `✅ +${qg.pointsPerQuestion || 10} PTS PARA ${roundWinTeam.name}`
-      : '✅ RESPUESTA REVELADA';
+      ? `✅ ¡CORRECTO! +${qg.pointsPerQuestion || 10} PTS PARA ${roundWinTeam.name}`
+      : `✓ RESPUESTA CORRECTA REVELADA: OPCIÓN ${quiz.correctOption || ''}`;
     btnEmergencyBuzzer.disabled = true;
     buzzerEmoji.textContent = '✅';
     buzzerMainText.textContent = 'LISTO';
     buzzerSubText.textContent = 'Esperando la siguiente pregunta...';
+    liveFooterHint.textContent = 'Esperando que el Host lance la siguiente pregunta...';
     return;
   }
 
   if (qg.buzzerState === 'expired') {
     timerDisplay.classList.remove('visible');
-    turnBanner.classList.add('state-other-turn');
-    turnBanner.textContent = '⏱️ TIEMPO AGOTADO EN ESTA PREGUNTA';
+    turnBanner.classList.add('state-armed');
+    turnBanner.textContent = '❌ NINGÚN EQUIPO ACERTÓ • MOSTRANDO CORRECTA...';
     btnEmergencyBuzzer.disabled = true;
-    buzzerEmoji.textContent = '⏱️';
-    buzzerMainText.textContent = 'TIEMPO';
-    buzzerSubText.textContent = 'Esperando siguiente pregunta...';
+    buzzerEmoji.textContent = '❌';
+    buzzerMainText.textContent = 'SIN ACIERTO';
+    buzzerSubText.textContent = 'Revelando respuesta correcta...';
+    liveFooterHint.textContent = 'En un instante verás la respuesta correcta en verde...';
     return;
   }
 
@@ -590,8 +739,13 @@ socket.on('quiz-buzzer-event', (evt) => {
   } else if (evt.type === 'armed' || evt.type === 'rebound_armed') {
     playBeep(520, 0.08, 0.1);
     vibratePhone(35);
-  } else if (evt.type === 'correct' || evt.type === 'winner') {
-    playBeep(880, 0.18, 0.16);
+  } else if (evt.type === 'answer_correct' || evt.type === 'correct' || evt.type === 'winner') {
+    playCheckSound();
     vibratePhone([60, 40, 120]);
+  } else if (evt.type === 'answer_wrong' || evt.type === 'all_expired') {
+    playFailSound();
+    vibratePhone([180, 60, 180]);
+  } else if (evt.type === 'auto_reveal') {
+    playBeep(740, 0.14, 0.14);
   }
 });

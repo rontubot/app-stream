@@ -6156,15 +6156,21 @@ function syncQuizGameAdminUI(qg) {
   }
 }
 
-// Notificación instantánea al Admin cuando un equipo presiona el botón de emergencia
+// Notificación instantánea al Admin cuando un equipo presiona el botón o marca respuesta
 socket.on('quiz-buzzer-event', (evt) => {
   if (!evt) return;
   if (evt.type === 'buzz') {
     showToast(`🚨 ¡${evt.teamName} presionó el botón! (${evt.playerName}) — ${evt.durationSec || 10}s`);
   } else if (evt.type === 'rebound') {
     showToast(`⚡ ¡REBOTE! Turno de ${evt.durationSec || 10}s para ${evt.teamName}`);
+  } else if (evt.type === 'answer_correct') {
+    showToast(`✅ ¡${evt.teamName} acertó (${evt.option})! +${evt.pointsAwarded || 10} pts`);
+  } else if (evt.type === 'answer_wrong') {
+    showToast(`❌ ${evt.teamName} marcó ${evt.option} (Incorrecta)`, 'error');
+  } else if (evt.type === 'auto_reveal') {
+    showToast(`✓ Respuesta correcta revelada automáticamente: Opción ${evt.correctOption}`);
   } else if (evt.type === 'all_expired') {
-    showToast('⏱️ Tiempo agotado: ningún equipo respondió a tiempo');
+    showToast('⏱️ Ningún equipo acertó — revelando respuesta correcta...');
   } else if (evt.type === 'winner') {
     showToast(`🏆 ¡${evt.teamName} LLEGÓ A ${evt.newScore} PTS Y GANÓ EL JUEGO!`);
   }

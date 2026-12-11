@@ -369,6 +369,8 @@ let liveState = {
     pausedRemainingMs: null,
     isReboundTurn: false,
     lockedOutTeamIds: [],
+    wrongOptions: [], // [{ option, teamId, teamName, teamColor, playerName }]
+    correctAnswerMeta: null, // { option, teamId, teamName, teamColor, playerName }
     roundWinnerTeamId: null,
     winnerTeamId: null,
     playedQuestionIds: [],
@@ -1481,11 +1483,19 @@ function loadQuestions() {
 // rebote al otro equipo si expira o falla, +10 pts por acierto, gana el primero en llegar a 100.
 // ============================================================
 let quizTurnTimeoutHandle = null;
+let quizPendingActionTimer = null;
 
 function clearQuizTurnTimer() {
   if (quizTurnTimeoutHandle) {
     clearTimeout(quizTurnTimeoutHandle);
     quizTurnTimeoutHandle = null;
+  }
+}
+
+function clearQuizPendingActionTimer() {
+  if (quizPendingActionTimer) {
+    clearTimeout(quizPendingActionTimer);
+    quizPendingActionTimer = null;
   }
 }
 
@@ -1512,6 +1522,7 @@ function emitQuizBuzzerEvent(evtPayload) {
 
 function armQuizBuzzerForCurrentQuestion(options = {}) {
   clearQuizTurnTimer();
+  clearQuizPendingActionTimer();
   const qg = liveState.quizGame;
   if (!qg.enabled || qg.winnerTeamId) return;
   qg.buzzerState = 'armed';
@@ -1523,6 +1534,8 @@ function armQuizBuzzerForCurrentQuestion(options = {}) {
   qg.isReboundTurn = !!options.isRebound;
   if (!options.keepLockouts) {
     qg.lockedOutTeamIds = [];
+    qg.wrongOptions = [];
+    qg.correctAnswerMeta = null;
   }
   qg.roundWinnerTeamId = null;
   qg.updatedAt = Date.now();
@@ -1536,6 +1549,7 @@ function armQuizBuzzerForCurrentQuestion(options = {}) {
 
 function startQuizTeamTurn(teamId, playerName, isRebound = false, customDurationMs = null) {
   clearQuizTurnTimer();
+  clearQuizPendingActionTimer();
   const team = getQuizTeamById(teamId);
   if (!team) return false;
 
@@ -1561,7 +1575,7 @@ function startQuizTeamTurn(teamId, playerName, isRebound = false, customDuration
     playerName: qg.buzzedByPlayer,
     durationSec: Math.ceil(durationMs / 1000),
     message: isRebound
-      ? `¡TIEMPO AGOTADO! TURNO DE REBOTE (${Math.ceil(durationMs / 1000)}s) PARA ${team.name}`
+      ? `⚡ ¡TURNO DE REBOTE (${Math.ceil(durationMs / 1000)}s) PARA ${team.name}!`
       : `🚨 ¡${team.name} PRESIONÓ EL BOTÓN! (${qg.buzzedByPlayer})`
   });
 
@@ -1575,17 +1589,34 @@ function startQuizTeamTurn(teamId, playerName, isRebound = false, customDuration
   return true;
 }
 
-function handleQuizTurnFailed(teamId, reason = 'wrong') {
+function handleQuizTurnFailed(teamId, reason = 'wrong', chosenOption = null, playerName = null) {
   clearQuizTurnTimer();
+  clearQuizPendingActionTimer();
   const qg = liveState.quizGame;
   const failedTeam = getQuizTeamById(teamId);
   if (teamId && !qg.lockedOutTeamIds.includes(teamId)) {
     qg.lockedOutTeamIds.push(teamId);
   }
 
+  if (chosenOption && ['A', 'B', 'C', 'D'].includes(chosenOption)) {
+    if (!Array.isArray(qg.wrongOptions)) qg.wrongOptions = [];
+    if (!qg.wrongOptions.some(w => w.option === chosenOption)) {
+      qg.wrongOptions.push({
+        option: chosenOption,
+        teamId: failedTeam ? failedTeam.id : teamId,
+        teamName: failedTeam ? failedTeam.name : 'EQUIPO',
+        teamColor: failedTeam ? failedTeam.color : '#ef4444',
+        playerName: playerName || qg.buzzedByPlayer || ''
+      });
+    }
+  }
+
   const activeTeams = getActiveQuizTeams();
   const remainingTeams = activeTeams.filter(t => !qg.lockedOutTeamIds.includes(t.id));
+  const currentQuestionId = liveState.quiz.questionId;
 
+  // Caso 1: Ningún equipo acertó (todos fallaron o se les acabó el tiempo)
+  // Mostrar las respuestas erróneas en ROJO y luego revelar automáticamente la correcta en VERDE
   if (remainingTeams.length === 0) {
     qg.buzzerState = 'expired';
     qg.activeTurnTeamId = null;
@@ -1594,54 +1625,114 @@ function handleQuizTurnFailed(teamId, reason = 'wrong') {
     qg.pausedRemainingMs = null;
     qg.updatedAt = Date.now();
     emitQuizBuzzerEvent({
-      type: 'all_expired',
+      type: chosenOption ? 'answer_wrong' : 'all_expired',
+      allFailed: true,
+      option: chosenOption,
       teamId: failedTeam ? failedTeam.id : null,
       teamName: failedTeam ? failedTeam.name : '',
+      teamColor: failedTeam ? failedTeam.color : '#ef4444',
+      playerName: playerName || '',
       reason,
-      message: reason === 'timeout'
-        ? '⏱️ ¡TIEMPO AGOTADO! NINGÚN EQUIPO RESPONDIÓ A TIEMPO'
-        : '❌ NINGÚN EQUIPO ACERTÓ ESTA PREGUNTA'
+      message: chosenOption
+        ? `❌ ${failedTeam ? failedTeam.name : 'EQUIPO'} FALLÓ (${chosenOption}) • REVELANDO RESPUESTA CORRECTA...`
+        : '⏱️ ¡TIEMPO AGOTADO! NINGÚN EQUIPO ACERTÓ • REVELANDO RESPUESTA...'
     });
+
+    // Luego de 1.8s mostrar automáticamente la respuesta correcta en verde manteniendo las erróneas en rojo
+    quizPendingActionTimer = setTimeout(() => {
+      quizPendingActionTimer = null;
+      if (liveState.quiz.questionId === currentQuestionId && liveState.quiz.isVisible && !liveState.quiz.showCorrect) {
+        liveState.quiz.showCorrect = true;
+        liveState.quiz.updatedAt = Date.now();
+        liveState.quizGame.buzzerState = 'resolved';
+        liveState.quizGame.updatedAt = Date.now();
+        saveSettings();
+        emitQuizBuzzerEvent({
+          type: 'auto_reveal',
+          correctOption: liveState.quiz.correctOption,
+          message: `✓ RESPUESTA CORRECTA: OPCIÓN ${liveState.quiz.correctOption}`
+        });
+        io.emit('quiz-correct-revealed', {
+          correctOption: liveState.quiz.correctOption,
+          selectedOption: liveState.quiz.selectedOption
+        });
+      }
+    }, 1800);
     return;
   }
 
-  // Si solo queda 1 equipo disponible (ej. partida de 2 equipos) O el modo es 'auto_next',
-  // pasar automáticamente los 10 segundos al siguiente equipo elegible.
-  if (remainingTeams.length === 1 || qg.reboundMode === 'auto_next') {
-    const failedIdx = activeTeams.findIndex(t => t.id === teamId);
-    let nextTeam = remainingTeams[0];
-    if (failedIdx !== -1) {
-      for (let offset = 1; offset <= activeTeams.length; offset++) {
-        const candidate = activeTeams[(failedIdx + offset) % activeTeams.length];
-        if (!qg.lockedOutTeamIds.includes(candidate.id)) {
-          nextTeam = candidate;
-          break;
+  // Caso 2: Aún quedan equipos disponibles -> emitir primero el FAIL (sonido + rojo) si marcó mal
+  const proceedToNextTeam = () => {
+    if (liveState.quiz.questionId !== currentQuestionId || !liveState.quiz.isVisible) return;
+    if (remainingTeams.length === 1 || qg.reboundMode === 'auto_next') {
+      const failedIdx = activeTeams.findIndex(t => t.id === teamId);
+      let nextTeam = remainingTeams[0];
+      if (failedIdx !== -1) {
+        for (let offset = 1; offset <= activeTeams.length; offset++) {
+          const candidate = activeTeams[(failedIdx + offset) % activeTeams.length];
+          if (!qg.lockedOutTeamIds.includes(candidate.id)) {
+            nextTeam = candidate;
+            break;
+          }
         }
       }
+      startQuizTeamTurn(nextTeam.id, reason === 'timeout' ? 'Tiempo agotado • Rebote' : 'Rebote (10s)', true);
+      return;
     }
-    startQuizTeamTurn(nextTeam.id, reason === 'timeout' ? 'Tiempo agotado • Rebote' : 'Respuesta incorrecta • Rebote', true);
-    return;
-  }
+    armQuizBuzzerForCurrentQuestion({ isRebound: true, keepLockouts: true });
+  };
 
-  // Modo 'open_buzzer' con 2+ equipos restantes: re-armar el botón solo para los demás equipos
-  armQuizBuzzerForCurrentQuestion({ isRebound: true, keepLockouts: true });
+  if (chosenOption) {
+    qg.buzzerState = 'transition';
+    qg.activeTurnTeamId = null;
+    qg.turnEndsAt = null;
+    qg.pausedRemainingMs = null;
+    qg.updatedAt = Date.now();
+    emitQuizBuzzerEvent({
+      type: 'answer_wrong',
+      allFailed: false,
+      option: chosenOption,
+      teamId: failedTeam ? failedTeam.id : null,
+      teamName: failedTeam ? failedTeam.name : '',
+      teamColor: failedTeam ? failedTeam.color : '#ef4444',
+      playerName: playerName || '',
+      reason: 'wrong',
+      message: `❌ ¡INCORRECTA! ${failedTeam ? failedTeam.name : ''} MARCÓ ${chosenOption} • TURNO AL OTRO EQUIPO`
+    });
+    quizPendingActionTimer = setTimeout(() => {
+      quizPendingActionTimer = null;
+      proceedToNextTeam();
+    }, 1150);
+  } else {
+    proceedToNextTeam();
+  }
 }
 
-function awardQuizPointsToTeam(teamId) {
+function awardQuizPointsToTeam(teamId, chosenOption = null, playerName = null) {
   clearQuizTurnTimer();
+  clearQuizPendingActionTimer();
   const qg = liveState.quizGame;
   const team = getQuizTeamById(teamId);
   if (!team) return null;
 
   const pts = Math.max(1, qg.pointsPerQuestion || 10);
+  const opt = chosenOption || liveState.quiz.correctOption;
   team.score = (team.score || 0) + pts;
   qg.buzzerState = 'resolved';
   qg.roundWinnerTeamId = team.id;
   qg.activeTurnTeamId = team.id;
   qg.turnEndsAt = null;
   qg.pausedRemainingMs = null;
+  qg.correctAnswerMeta = {
+    option: opt,
+    teamId: team.id,
+    teamName: team.name,
+    teamColor: team.color,
+    playerName: playerName || qg.buzzedByPlayer || ''
+  };
 
-  // Revelar también la respuesta correcta en el HUD de OBS
+  // Revelar también la respuesta correcta en verde en el HUD de OBS
+  liveState.quiz.selectedOption = opt;
   liveState.quiz.showCorrect = true;
   liveState.quiz.updatedAt = Date.now();
 
@@ -1652,15 +1743,17 @@ function awardQuizPointsToTeam(teamId) {
 
   saveSettings();
   emitQuizBuzzerEvent({
-    type: isChampion ? 'winner' : 'correct',
+    type: isChampion ? 'winner' : 'answer_correct',
+    option: opt,
     teamId: team.id,
     teamName: team.name,
     teamColor: team.color,
+    playerName: playerName || qg.buzzedByPlayer || '',
     pointsAwarded: pts,
     newScore: team.score,
     message: isChampion
-      ? `🏆 ¡${team.name} LLEGA A ${team.score} PTS Y GANA EL JUEGO!`
-      : `✅ ¡CORRECTA! +${pts} PTS PARA ${team.name} (${team.score}/${qg.targetScore})`
+      ? `🏆 ¡${team.name} ACERTÓ Y GANA EL JUEGO CON ${team.score} PTS!`
+      : `✅ ¡CORRECTA (${opt})! +${pts} PTS PARA ${team.name} (${team.score}/${qg.targetScore})`
   });
   io.emit('quiz-correct-revealed', {
     correctOption: liveState.quiz.correctOption,
@@ -4605,10 +4698,13 @@ io.on('connection', async (socket) => {
     liveState.quiz.updatedAt = Date.now();
     if (liveState.quizGame.enabled) {
       clearQuizTurnTimer();
+      clearQuizPendingActionTimer();
       liveState.quizGame.buzzerState = 'idle';
       liveState.quizGame.activeTurnTeamId = null;
       liveState.quizGame.turnEndsAt = null;
       liveState.quizGame.pausedRemainingMs = null;
+      liveState.quizGame.wrongOptions = [];
+      liveState.quizGame.correctAnswerMeta = null;
       liveState.quizGame.updatedAt = Date.now();
     }
     saveSettings();
@@ -4925,6 +5021,7 @@ io.on('connection', async (socket) => {
     const cb = typeof options === 'function' ? options : callback;
     if (!isAuthorized()) return;
     clearQuizTurnTimer();
+    clearQuizPendingActionTimer();
     const qg = liveState.quizGame;
     qg.teams.forEach(t => {
       t.score = 0;
@@ -4940,6 +5037,8 @@ io.on('connection', async (socket) => {
     qg.pausedRemainingMs = null;
     qg.isReboundTurn = false;
     qg.lockedOutTeamIds = [];
+    qg.wrongOptions = [];
+    qg.correctAnswerMeta = null;
     qg.roundWinnerTeamId = null;
     qg.winnerTeamId = null;
     qg.playedQuestionIds = [];
@@ -5048,6 +5147,62 @@ io.on('connection', async (socket) => {
 
     const started = startQuizTeamTurn(team.id, player.name, !!qg.isReboundTurn);
     cb({ success: started, teamId: team.id, teamName: team.name, playerName: player.name });
+  });
+
+  // El jugador del equipo en turno marca una respuesta (A, B, C o D) desde su teléfono
+  socket.on('quiz-player-answer', (payload, callback) => {
+    const cb = typeof callback === 'function' ? callback : () => {};
+    const qg = liveState.quizGame;
+    if (!qg.enabled || qg.winnerTeamId) {
+      return cb({ success: false, error: 'La partida no está activa.' });
+    }
+    if (qg.buzzerState !== 'answering') {
+      return cb({ success: false, error: 'Tu equipo no tiene el turno activo en este momento.' });
+    }
+
+    const opt = payload && typeof payload.option === 'string' ? payload.option.trim().toUpperCase() : '';
+    const validOpts = liveState.quiz.type === 'boolean' ? ['A', 'B'] : ['A', 'B', 'C', 'D'];
+    if (!validOpts.includes(opt)) {
+      return cb({ success: false, error: 'Opción no válida.' });
+    }
+
+    const playerId = (payload && payload.playerId) || socket.quizPlayerId;
+    const teamId = (payload && payload.teamId) || socket.quizTeamId;
+    if (!teamId || teamId !== qg.activeTurnTeamId) {
+      return cb({ success: false, error: 'No es el turno de tu equipo.' });
+    }
+
+    const team = getQuizTeamById(teamId);
+    if (!team) {
+      return cb({ success: false, error: 'Equipo no encontrado.' });
+    }
+    const player = team.players.find(p => p.id === playerId || p.socketId === socket.id);
+    if (!player) {
+      return cb({ success: false, error: 'No estás unido a este equipo.' });
+    }
+
+    if (Array.isArray(qg.wrongOptions) && qg.wrongOptions.some(w => w.option === opt)) {
+      return cb({ success: false, error: 'Esa opción ya fue descartada.' });
+    }
+
+    const isCorrect = opt === liveState.quiz.correctOption;
+    if (isCorrect) {
+      const result = awardQuizPointsToTeam(team.id, opt, player.name);
+      return cb({
+        success: true,
+        isCorrect: true,
+        option: opt,
+        isChampion: !!(result && result.isChampion),
+        newScore: result && result.team ? result.team.score : team.score
+      });
+    } else {
+      handleQuizTurnFailed(team.id, 'wrong', opt, player.name);
+      return cb({
+        success: true,
+        isCorrect: false,
+        option: opt
+      });
+    }
   });
 
   // ============================================================

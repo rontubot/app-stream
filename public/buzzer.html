@@ -3,23 +3,23 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#05080f">
+  <meta name="theme-color" content="#050807">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>Botón de Emergencia • Trivia En Vivo | BirraVerde</title>
+  <title>Trivia en Vivo • BirraVerde</title>
   <link rel="icon" type="image/png" href="/assets/isotipo.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700;800&family=Rajdhani:wght@600;700;800&display=swap" rel="stylesheet">
   <style>
     :root {
-      --bg-dark: #05080f;
-      --bg-card: #0c1424;
-      --border: rgba(56, 189, 248, 0.25);
+      --bg-dark: #050807;
+      --bg-card: #0a110e;
+      --border: rgba(0, 255, 102, 0.34);
       --green: #00ff66;
       --red: #ef4444;
       --amber: #fbbf24;
-      --team-color: #ef4444;
+      --team-color: #00ff66;
     }
 
     * {
@@ -34,8 +34,8 @@
       width: 100%;
       min-height: 100dvh;
       background:
-        radial-gradient(circle at 50% 0%, rgba(14, 116, 144, 0.25) 0%, transparent 55%),
-        radial-gradient(circle at 50% 100%, rgba(239, 68, 68, 0.14) 0%, transparent 55%),
+        radial-gradient(circle at 50% 0%, rgba(0, 255, 102, 0.16) 0%, transparent 55%),
+        radial-gradient(circle at 50% 100%, rgba(0, 255, 102, 0.08) 0%, transparent 55%),
         var(--bg-dark);
       color: #f8fafc;
       font-family: 'Rajdhani', system-ui, sans-serif;
@@ -48,7 +48,7 @@
     }
 
     @keyframes bgEmergencyFlash {
-      0%, 40% { background-color: rgba(239, 68, 68, 0.35); }
+      0%, 40% { background-color: rgba(239, 68, 68, 0.32); }
       20%, 100% { background-color: var(--bg-dark); }
     }
 
@@ -59,20 +59,21 @@
       padding: max(12px, env(safe-area-inset-top)) 14px max(16px, env(safe-area-inset-bottom)) 14px;
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 11px;
     }
 
-    /* Header */
+    /* Header — Línea gráfica BirraVerde Top HUD */
     .top-header {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 10px 12px;
-      background: rgba(12, 20, 36, 0.92);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      backdrop-filter: blur(10px);
+      padding: 10px 14px;
+      background: linear-gradient(135deg, rgba(6, 10, 13, 0.97) 0%, rgba(12, 20, 17, 0.95) 100%);
+      border: 1.5px solid rgba(0, 255, 102, 0.45);
+      clip-path: polygon(12px 0, calc(100% - 12px) 0, 100% 12px, 100% calc(100% - 12px), calc(100% - 12px) 100%, 12px 100%, 0 calc(100% - 12px), 0 12px);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.75), 0 0 18px rgba(0, 255, 102, 0.14);
+      backdrop-filter: blur(12px);
     }
 
     .brand-row {
@@ -86,7 +87,7 @@
       width: 30px;
       height: 30px;
       object-fit: contain;
-      filter: drop-shadow(0 0 8px rgba(0, 255, 102, 0.6));
+      filter: drop-shadow(0 0 8px rgba(0, 255, 102, 0.75));
       flex-shrink: 0;
     }
 
@@ -94,7 +95,7 @@
       font-family: 'Chakra Petch', sans-serif;
       font-size: 13px;
       font-weight: 800;
-      letter-spacing: 1px;
+      letter-spacing: 1.2px;
       text-transform: uppercase;
       line-height: 1.1;
       color: #ffffff;
@@ -103,8 +104,8 @@
     .brand-sub {
       font-size: 11px;
       font-weight: 700;
-      color: #94a3b8;
-      letter-spacing: 0.5px;
+      color: #00ff66;
+      letter-spacing: 0.6px;
     }
 
     .conn-pill {
@@ -112,13 +113,13 @@
       align-items: center;
       gap: 5px;
       padding: 4px 9px;
-      border-radius: 999px;
+      border-radius: 6px;
       font-family: 'Chakra Petch', sans-serif;
       font-size: 10px;
       font-weight: 800;
       text-transform: uppercase;
       background: rgba(0, 255, 102, 0.14);
-      border: 1px solid rgba(0, 255, 102, 0.45);
+      border: 1px solid rgba(0, 255, 102, 0.5);
       color: var(--green);
       flex-shrink: 0;
     }
@@ -141,7 +142,7 @@
     .screen {
       display: none;
       flex-direction: column;
-      gap: 12px;
+      gap: 11px;
       flex: 1;
     }
 
@@ -151,11 +152,11 @@
 
     /* Join Card */
     .card {
-      background: rgba(12, 20, 36, 0.92);
-      border: 1px solid var(--border);
-      border-radius: 18px;
-      padding: 16px;
-      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+      background: linear-gradient(135deg, rgba(6, 10, 13, 0.96) 0%, rgba(12, 20, 17, 0.94) 100%);
+      border: 1.5px solid var(--border);
+      clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 14px, 100% calc(100% - 14px), calc(100% - 14px) 100%, 14px 100%, 0 calc(100% - 14px), 0 14px);
+      padding: 18px 16px;
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.65), 0 0 20px rgba(0, 255, 102, 0.1);
     }
 
     .section-title {
@@ -163,8 +164,8 @@
       font-size: 14px;
       font-weight: 800;
       text-transform: uppercase;
-      letter-spacing: 1px;
-      color: #fbbf24;
+      letter-spacing: 1.2px;
+      color: #00ff66;
       margin-bottom: 4px;
     }
 
@@ -189,9 +190,9 @@
     .text-input {
       width: 100%;
       padding: 13px 15px;
-      border-radius: 12px;
-      background: #060b14;
-      border: 2px solid rgba(56, 189, 248, 0.35);
+      border-radius: 10px;
+      background: #040806;
+      border: 1.5px solid rgba(0, 255, 102, 0.35);
       color: #ffffff;
       font-family: 'Chakra Petch', sans-serif;
       font-size: 17px;
@@ -204,7 +205,7 @@
 
     .text-input:focus {
       border-color: var(--green);
-      box-shadow: 0 0 16px rgba(0, 255, 102, 0.25);
+      box-shadow: 0 0 18px rgba(0, 255, 102, 0.28);
     }
 
     .teams-select-grid {
@@ -217,9 +218,10 @@
     .team-choice-card {
       position: relative;
       padding: 12px 10px;
-      border-radius: 14px;
-      background: rgba(6, 11, 20, 0.9);
-      border: 2px solid rgba(148, 163, 184, 0.25);
+      border-radius: 10px;
+      background: rgba(5, 10, 8, 0.92);
+      border: 1.5px solid rgba(255, 255, 255, 0.14);
+      border-left: 3.5px solid var(--card-color, #00ff66);
       text-align: left;
       cursor: pointer;
       transition: transform 0.15s ease, border-color 0.2s ease, box-shadow 0.2s ease;
@@ -236,8 +238,8 @@
 
     .team-choice-card.selected {
       border-color: var(--card-color, #00ff66);
-      background: rgba(15, 25, 45, 0.96);
-      box-shadow: 0 0 18px color-mix(in srgb, var(--card-color, #00ff66) 40%, transparent);
+      background: rgba(11, 22, 16, 0.96);
+      box-shadow: 0 0 18px color-mix(in srgb, var(--card-color, #00ff66) 42%, transparent);
     }
 
     .team-choice-card.is-full {
@@ -253,11 +255,11 @@
     }
 
     .team-color-dot {
-      width: 12px;
-      height: 12px;
+      width: 11px;
+      height: 11px;
       border-radius: 50%;
-      background: var(--card-color, #ef4444);
-      box-shadow: 0 0 10px var(--card-color, #ef4444);
+      background: var(--card-color, #00ff66);
+      box-shadow: 0 0 10px var(--card-color, #00ff66);
       flex-shrink: 0;
     }
 
@@ -291,8 +293,9 @@
 
     .player-mini-chip {
       padding: 1px 6px;
-      border-radius: 6px;
-      background: rgba(255, 255, 255, 0.08);
+      border-radius: 5px;
+      background: rgba(0, 255, 102, 0.1);
+      border: 1px solid rgba(0, 255, 102, 0.22);
       font-size: 10px;
       font-weight: 700;
       color: #e2e8f0;
@@ -306,9 +309,9 @@
       width: 100%;
       padding: 15px 18px;
       border: none;
-      border-radius: 14px;
+      clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px), 0 10px);
       background: linear-gradient(135deg, #00ff66 0%, #10b981 100%);
-      color: #04130a;
+      color: #031208;
       font-family: 'Chakra Petch', sans-serif;
       font-size: 16px;
       font-weight: 800;
@@ -350,11 +353,12 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 10px 12px;
-      border-radius: 14px;
-      background: rgba(12, 20, 36, 0.92);
-      border: 2px solid var(--team-color);
-      box-shadow: 0 0 18px color-mix(in srgb, var(--team-color) 28%, transparent);
+      padding: 9px 12px;
+      background: linear-gradient(135deg, rgba(6, 10, 13, 0.96) 0%, rgba(12, 20, 17, 0.94) 100%);
+      border: 1.5px solid rgba(0, 255, 102, 0.4);
+      border-left: 4px solid var(--team-color);
+      clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px), 0 10px);
+      box-shadow: 0 0 16px color-mix(in srgb, var(--team-color) 25%, transparent);
     }
 
     .player-identity {
@@ -367,14 +371,14 @@
     .team-avatar-badge {
       width: 34px;
       height: 34px;
-      border-radius: 10px;
+      border-radius: 8px;
       background: var(--team-color);
-      color: #05080f;
+      color: #031208;
       display: flex;
       align-items: center;
       justify-content: center;
       font-family: 'Chakra Petch', sans-serif;
-      font-size: 16px;
+      font-size: 15px;
       font-weight: 800;
       flex-shrink: 0;
     }
@@ -405,10 +409,10 @@
     }
 
     .icon-btn {
-      padding: 7px 10px;
-      border-radius: 10px;
-      background: rgba(255, 255, 255, 0.06);
-      border: 1px solid rgba(148, 163, 184, 0.25);
+      padding: 6px 10px;
+      border-radius: 7px;
+      background: rgba(0, 0, 0, 0.5);
+      border: 1px solid rgba(255, 255, 255, 0.16);
       color: #e2e8f0;
       font-family: 'Chakra Petch', sans-serif;
       font-size: 11px;
@@ -417,8 +421,9 @@
     }
 
     .icon-btn.active {
-      border-color: var(--green);
+      border-color: rgba(0, 255, 102, 0.65);
       color: var(--green);
+      background: rgba(0, 255, 102, 0.1);
     }
 
     /* Scoreboard */
@@ -430,20 +435,21 @@
 
     .score-card {
       padding: 8px 10px;
-      border-radius: 12px;
-      background: rgba(10, 17, 32, 0.92);
-      border: 1.5px solid rgba(148, 163, 184, 0.2);
+      background: linear-gradient(135deg, rgba(6, 10, 13, 0.96) 0%, rgba(12, 20, 17, 0.94) 100%);
+      border: 1px solid rgba(0, 255, 102, 0.25);
+      border-left: 3.5px solid var(--sc-color, #00ff66);
+      clip-path: polygon(8px 0, calc(100% - 8px) 0, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0 calc(100% - 8px), 0 8px);
       transition: transform 0.2s, border-color 0.2s, box-shadow 0.2s;
     }
 
     .score-card.is-turn {
-      border-color: var(--sc-color, #fbbf24);
-      box-shadow: 0 0 18px color-mix(in srgb, var(--sc-color, #fbbf24) 45%, transparent);
+      border-color: var(--sc-color, #00ff66);
+      box-shadow: 0 0 18px color-mix(in srgb, var(--sc-color, #00ff66) 50%, transparent);
       transform: scale(1.02);
     }
 
     .score-card.is-locked {
-      opacity: 0.5;
+      opacity: 0.48;
     }
 
     .score-card-top {
@@ -484,16 +490,18 @@
     .score-bar-fill {
       height: 100%;
       border-radius: 999px;
-      background: var(--sc-color, #00ff66);
+      background: linear-gradient(90deg, var(--sc-color, #00ff66), #00ff66);
       transition: width 0.35s ease;
     }
 
-    /* Question Preview Box */
+    /* Question Preview Box — Línea Gráfica BirraVerde */
     .question-box {
       padding: 12px 14px;
-      border-radius: 14px;
-      background: linear-gradient(180deg, rgba(11, 25, 46, 0.95) 0%, rgba(6, 13, 24, 0.95) 100%);
-      border: 1.5px solid rgba(56, 189, 248, 0.4);
+      background: linear-gradient(135deg, rgba(6, 10, 13, 0.98) 0%, rgba(12, 21, 17, 0.96) 100%);
+      border: 1.5px solid rgba(0, 255, 102, 0.5);
+      border-bottom: 3px solid #00ff66;
+      clip-path: polygon(12px 0, calc(100% - 12px) 0, 100% 12px, 100% calc(100% - 12px), calc(100% - 12px) 100%, 12px 100%, 0 calc(100% - 12px), 0 12px);
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.65), 0 0 16px rgba(0, 255, 102, 0.14);
       text-align: center;
     }
 
@@ -501,8 +509,8 @@
       font-family: 'Chakra Petch', sans-serif;
       font-size: 10px;
       font-weight: 800;
-      letter-spacing: 1px;
-      color: #fbbf24;
+      letter-spacing: 1.2px;
+      color: #00ff66;
       text-transform: uppercase;
       margin-bottom: 4px;
     }
@@ -515,6 +523,160 @@
       text-transform: uppercase;
     }
 
+    /* Opciones de Respuesta en el Teléfono (A, B, C, D) — Estilo BirraVerde */
+    .mobile-options-grid {
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+      width: 100%;
+    }
+
+    .mobile-options-grid.visible {
+      display: flex;
+    }
+
+    .mobile-options-grid.visible.is-compact {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+
+    .mobile-options-grid.is-compact .mobile-opt-btn {
+      padding: 7px 9px;
+      gap: 7px;
+    }
+
+    .mobile-options-grid.is-compact .mobile-opt-letter {
+      width: 22px;
+      height: 22px;
+      font-size: 12px;
+    }
+
+    .mobile-options-grid.is-compact .mobile-opt-text {
+      font-size: 12px;
+      line-height: 1.15;
+    }
+
+    .mobile-options-grid.is-compact .mobile-opt-tag {
+      display: none;
+    }
+
+    .mobile-opt-btn {
+      width: 100%;
+      padding: 11px 13px;
+      background: linear-gradient(135deg, rgba(6, 10, 13, 0.96) 0%, rgba(12, 20, 17, 0.95) 100%);
+      border: 1.5px solid rgba(0, 255, 102, 0.42);
+      clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px), 0 10px);
+      color: #f8fafc;
+      font-family: 'Rajdhani', sans-serif;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-align: left;
+      cursor: default;
+      touch-action: manipulation;
+      transition: transform 0.1s ease, border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease;
+    }
+
+    .mobile-opt-btn.is-pickable {
+      cursor: pointer;
+      padding: 14px 14px;
+      border-color: #00ff66;
+      background: linear-gradient(135deg, rgba(8, 20, 14, 0.98) 0%, rgba(13, 32, 22, 0.98) 100%);
+      box-shadow: 0 4px 16px rgba(0, 255, 102, 0.22);
+    }
+
+    .mobile-opt-btn.is-pickable:active {
+      transform: scale(0.97);
+      border-color: #ffffff;
+      background: rgba(0, 255, 102, 0.25);
+    }
+
+    .mobile-opt-btn.is-wrong {
+      border-color: #ef4444 !important;
+      background: linear-gradient(135deg, rgba(185, 28, 28, 0.94) 0%, rgba(127, 29, 29, 0.96) 100%) !important;
+      box-shadow: 0 0 18px rgba(239, 68, 68, 0.55) !important;
+      color: #ffffff !important;
+      animation: mobileOptShake 0.42s ease-in-out;
+    }
+
+    @keyframes mobileOptShake {
+      0%, 100% { transform: translateX(0); }
+      25% { transform: translateX(-5px); }
+      50% { transform: translateX(5px); }
+      75% { transform: translateX(-4px); }
+    }
+
+    .mobile-opt-btn.is-correct {
+      border-color: #00ff66 !important;
+      background: linear-gradient(135deg, rgba(0, 230, 92, 0.95) 0%, rgba(4, 120, 87, 0.96) 100%) !important;
+      box-shadow: 0 0 22px rgba(0, 255, 102, 0.7) !important;
+      color: #ffffff !important;
+    }
+
+    .mobile-opt-btn.is-dimmed {
+      opacity: 0.42;
+    }
+
+    .mobile-opt-letter {
+      width: 28px;
+      height: 28px;
+      background: rgba(0, 255, 102, 0.14);
+      border: 1.5px solid rgba(0, 255, 102, 0.7);
+      clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px);
+      color: #00ff66;
+      font-family: 'Chakra Petch', sans-serif;
+      font-size: 14px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .mobile-opt-btn.is-wrong .mobile-opt-letter,
+    .mobile-opt-btn.is-correct .mobile-opt-letter {
+      background: rgba(0, 0, 0, 0.4);
+      border-color: #ffffff;
+      color: #ffffff;
+    }
+
+    .mobile-opt-text {
+      flex: 1;
+      font-size: 15px;
+      font-weight: 700;
+      line-height: 1.2;
+      color: inherit;
+    }
+
+    .mobile-opt-tag {
+      font-family: 'Chakra Petch', sans-serif;
+      font-size: 10px;
+      font-weight: 800;
+      text-transform: uppercase;
+      padding: 2px 7px;
+      border-radius: 5px;
+      background: rgba(0, 0, 0, 0.5);
+      border: 1px solid rgba(0, 255, 102, 0.55);
+      color: #00ff66;
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
+
+    .mobile-opt-btn.is-wrong .mobile-opt-tag {
+      border-color: #fecaca;
+      color: #fecaca;
+    }
+
+    .mobile-opt-btn.is-correct .mobile-opt-tag {
+      border-color: #ffffff;
+      color: #ffffff;
+    }
+
+    .buzzer-housing.is-hidden {
+      display: none;
+    }
+
     /* Giant Emergency Buzzer Stage */
     .buzzer-stage {
       flex: 1;
@@ -522,9 +684,8 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 14px;
-      padding: 8px 0;
-      min-height: 290px;
+      gap: 12px;
+      padding: 4px 0;
     }
 
     .turn-banner {
@@ -622,10 +783,10 @@
     /* Emergency Panic Button */
     .buzzer-housing {
       position: relative;
-      width: 246px;
-      height: 246px;
+      width: 204px;
+      height: 204px;
       border-radius: 50%;
-      padding: 15px;
+      padding: 13px;
       background:
         repeating-linear-gradient(
           -45deg,
@@ -847,7 +1008,7 @@
         <div class="question-text" id="mobile-q-text">Mantente atento a la pantalla del stream...</div>
       </div>
 
-      <!-- Zona Central del Botón de Emergencia -->
+      <!-- Zona Central del Botón de Emergencia + Opciones Interactivas -->
       <div class="buzzer-stage">
         <div id="turn-banner" class="turn-banner">
           ESPERANDO QUE EL HOST LANCE LA PREGUNTA...
@@ -859,6 +1020,11 @@
           <div class="timer-bar-wrap">
             <div id="timer-bar-fill" class="timer-bar-fill"></div>
           </div>
+        </div>
+
+        <!-- Opciones de Respuesta (A, B, C, D) — Se vuelven tocables durante los 10s de tu equipo -->
+        <div id="mobile-options-grid" class="mobile-options-grid">
+          <!-- Renderizado dinámico -->
         </div>
 
         <!-- Botón Gigante de Emergencia -->
