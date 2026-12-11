@@ -2502,16 +2502,17 @@ let lastQuizCorrectRevealedState = false;
 // ============================================================
 const OBS_QUIZ_SFX_CONFIG = {
   buzz: { url: '/assets/sfx/buzzer-alert.mp3?v=2', volume: 0.9, maxDurationMs: 2600 },
-  rebound: { url: '/assets/sfx/rebound-alert.mp3?v=2', volume: 0.85, maxDurationMs: 2200 },
+  rebound: { url: '/assets/sfx/rebound-alert.mp3?v=3', volume: 0.82, maxDurationMs: 1800 },
   check: { url: '/assets/sfx/answer-correct.mp3?v=2', volume: 0.92, maxDurationMs: 3200 },
   fail: { url: '/assets/sfx/answer-wrong.mp3?v=2', volume: 0.92, maxDurationMs: 2800 },
-  tick: { url: '/assets/sfx/countdown-tick.mp3?v=2', volume: 0.72, maxDurationMs: 800 },
+  tick: { url: '/assets/sfx/countdown-tick.mp3?v=3', volume: 0.78, loop: true },
   winner: { url: '/assets/sfx/winner-fanfare.mp3?v=2', volume: 0.95, maxDurationMs: 4200 }
 };
 
 const obsQuizSfxInstances = {};
 const obsQuizSfxTimers = {};
 const obsQuizSfxLastPlayedAt = {};
+let isObsClockTicking = false;
 
 function preloadObsQuizSfx() {
   Object.entries(OBS_QUIZ_SFX_CONFIG).forEach(([key, cfg]) => {
@@ -2519,11 +2520,33 @@ function preloadObsQuizSfx() {
       const audio = new Audio(cfg.url);
       audio.preload = 'auto';
       audio.volume = cfg.volume;
+      if (cfg.loop) audio.loop = true;
       obsQuizSfxInstances[key] = audio;
     } catch (e) {}
   });
 }
 preloadObsQuizSfx();
+
+function stopObsClockTickTock() {
+  isObsClockTicking = false;
+  stopObsQuizSfx('tick');
+}
+
+function startObsClockTickTock() {
+  if (isObsClockTicking || !canPlayObsQuizSfx()) return;
+  const cfg = OBS_QUIZ_SFX_CONFIG.tick;
+  if (!cfg) return;
+  try {
+    const audio = obsQuizSfxInstances.tick || new Audio(cfg.url);
+    obsQuizSfxInstances.tick = audio;
+    audio.loop = true;
+    audio.volume = cfg.volume;
+    audio.currentTime = 0;
+    const p = audio.play();
+    if (p && typeof p.catch === 'function') p.catch(() => {});
+    isObsClockTicking = true;
+  } catch (e) {}
+}
 
 function stopObsQuizSfx(key) {
   if (obsQuizSfxTimers[key]) {
@@ -2550,10 +2573,10 @@ function playObsRealQuizSfx(key, options = {}) {
   }
   obsQuizSfxLastPlayedAt[key] = nowMs;
 
-  // Cortar alertas anteriores para evitar cruces de audio al responder rápido
-  if (key === 'check' || key === 'fail' || key === 'winner' || key === 'rebound') {
-    stopObsQuizSfx('buzz');
-    stopObsQuizSfx('tick');
+  // Cortar alertas anteriores y tic-tac de reloj al cambiar de evento
+  if (key === 'check' || key === 'fail' || key === 'winner' || key === 'rebound' || key === 'buzz') {
+    stopObsClockTickTock();
+    if (key !== 'buzz') stopObsQuizSfx('buzz');
   }
   stopObsQuizSfx(key);
 
@@ -2911,7 +2934,7 @@ socket.on('quiz-buzzer-event', (evt) => {
   }
 });
 
-// Reloj suave de 10 segundos al lado del recuadro del equipo en turno
+// Reloj suave de 10 segundos al lado del recuadro del equipo en turno + tic-tac clásico real al acabarse el tiempo
 function tickObsQuizGameTimer() {
   const qg = currentObsQuizGameState;
   if (qg && qg.enabled && quizObsScoreboard) {
@@ -2925,28 +2948,27 @@ function tickObsQuizGameTimer() {
         const pct = Math.max(0, Math.min(100, (remMs / totalMs) * 100));
         fillEl.style.width = `${pct}%`;
 
-        if (remMs <= 3200 && remMs > 0) {
+        if (remMs <= 4200 && remMs > 120) {
           digitsEl.classList.add('is-urgent');
-          const wholeSec = Math.ceil(remMs / 1000);
-          if (wholeSec !== lastObsTickSec) {
-            lastObsTickSec = wholeSec;
-            playQuizCountdownTickSound(true);
-          }
+          startObsClockTickTock();
         } else {
           digitsEl.classList.remove('is-urgent');
-          lastObsTickSec = null;
+          if (isObsClockTicking) stopObsClockTickTock();
         }
       } else if (qg.buzzerState === 'paused' && typeof qg.pausedRemainingMs === 'number') {
         digitsEl.textContent = (qg.pausedRemainingMs / 1000).toFixed(1);
         const pct = Math.max(0, Math.min(100, (qg.pausedRemainingMs / totalMs) * 100));
         fillEl.style.width = `${pct}%`;
         digitsEl.classList.remove('is-urgent');
+        if (isObsClockTicking) stopObsClockTickTock();
       } else {
-        lastObsTickSec = null;
+        if (isObsClockTicking) stopObsClockTickTock();
       }
-    } else {
-      lastObsTickSec = null;
+    } else if (isObsClockTicking) {
+      stopObsClockTickTock();
     }
+  } else if (isObsClockTicking) {
+    stopObsClockTickTock();
   }
   requestAnimationFrame(tickObsQuizGameTimer);
 }

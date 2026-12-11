@@ -369,6 +369,7 @@ let liveState = {
     pausedRemainingMs: null,
     isReboundTurn: false,
     lockedOutTeamIds: [],
+    buzzQueue: [], // [{ teamId, teamName, teamColor, playerName, buzzedAt }] orden exacto de presión
     wrongOptions: [], // [{ option, teamId, teamName, teamColor, playerName }]
     correctAnswerMeta: null, // { option, teamId, teamName, teamColor, playerName }
     roundWinnerTeamId: null,
@@ -1534,6 +1535,7 @@ function armQuizBuzzerForCurrentQuestion(options = {}) {
   qg.isReboundTurn = !!options.isRebound;
   if (!options.keepLockouts) {
     qg.lockedOutTeamIds = [];
+    qg.buzzQueue = [];
     qg.wrongOptions = [];
     qg.correctAnswerMeta = null;
   }
@@ -1661,24 +1663,37 @@ function handleQuizTurnFailed(teamId, reason = 'wrong', chosenOption = null, pla
     return;
   }
 
-  // Caso 2: Aún quedan equipos disponibles -> emitir primero el FAIL (sonido + rojo) si marcó mal
+  // Caso 2: Aún quedan equipos disponibles ->
+  // Prioridad 1: Siguiente equipo que presionó el botón más rápido (orden exacto de buzzQueue)
+  // Prioridad 2: Si los demás equipos NO presionaron el botón, elegir ALEATORIAMENTE entre los restantes
   const proceedToNextTeam = () => {
     if (liveState.quiz.questionId !== currentQuestionId || !liveState.quiz.isVisible) return;
-    if (remainingTeams.length === 1 || qg.reboundMode === 'auto_next') {
-      const failedIdx = activeTeams.findIndex(t => t.id === teamId);
-      let nextTeam = remainingTeams[0];
-      if (failedIdx !== -1) {
-        for (let offset = 1; offset <= activeTeams.length; offset++) {
-          const candidate = activeTeams[(failedIdx + offset) % activeTeams.length];
-          if (!qg.lockedOutTeamIds.includes(candidate.id)) {
-            nextTeam = candidate;
-            break;
-          }
-        }
-      }
-      startQuizTeamTurn(nextTeam.id, reason === 'timeout' ? 'Tiempo agotado • Rebote' : 'Rebote (10s)', true);
+    const queue = Array.isArray(qg.buzzQueue) ? qg.buzzQueue : [];
+    const nextQueuedIdx = queue.findIndex(entry =>
+      entry && remainingTeams.some(rt => rt.id === entry.teamId)
+    );
+
+    if (nextQueuedIdx !== -1) {
+      const nextEntry = queue[nextQueuedIdx];
+      const rankNum = nextQueuedIdx + 1;
+      const label = nextEntry.playerName
+        ? `${rankNum}° en botón • ${nextEntry.playerName}`
+        : `${rankNum}° en presionar`;
+      startQuizTeamTurn(nextEntry.teamId, label, true);
       return;
     }
+
+    if (remainingTeams.length === 1 || qg.reboundMode === 'auto_next') {
+      const nextTeam = remainingTeams.length === 1
+        ? remainingTeams[0]
+        : remainingTeams[Math.floor(Math.random() * remainingTeams.length)];
+      const label = remainingTeams.length === 1
+        ? (reason === 'timeout' ? 'Tiempo agotado • Rebote' : 'Rebote (10s)')
+        : 'Turno aleatorio (10s)';
+      startQuizTeamTurn(nextTeam.id, label, true);
+      return;
+    }
+
     armQuizBuzzerForCurrentQuestion({ isRebound: true, keepLockouts: true });
   };
 
@@ -4703,6 +4718,7 @@ io.on('connection', async (socket) => {
       liveState.quizGame.activeTurnTeamId = null;
       liveState.quizGame.turnEndsAt = null;
       liveState.quizGame.pausedRemainingMs = null;
+      liveState.quizGame.buzzQueue = [];
       liveState.quizGame.wrongOptions = [];
       liveState.quizGame.correctAnswerMeta = null;
       liveState.quizGame.updatedAt = Date.now();
@@ -5037,6 +5053,7 @@ io.on('connection', async (socket) => {
     qg.pausedRemainingMs = null;
     qg.isReboundTurn = false;
     qg.lockedOutTeamIds = [];
+    qg.buzzQueue = [];
     qg.wrongOptions = [];
     qg.correctAnswerMeta = null;
     qg.roundWinnerTeamId = null;
@@ -5127,7 +5144,7 @@ io.on('connection', async (socket) => {
     if (qg.winnerTeamId) {
       return cb({ success: false, reason: 'winner', error: 'La partida ya terminó.' });
     }
-    if (qg.buzzerState !== 'armed') {
+    if (!['armed', 'answering', 'transition'].includes(qg.buzzerState)) {
       return cb({ success: false, reason: 'not_armed', error: 'El botón no está habilitado en este momento.' });
     }
 
@@ -5145,8 +5162,35 @@ io.on('connection', async (socket) => {
       return cb({ success: false, reason: 'locked_out', error: 'Tu equipo ya intentó responder esta pregunta.' });
     }
 
-    const started = startQuizTeamTurn(team.id, player.name, !!qg.isReboundTurn);
-    cb({ success: started, teamId: team.id, teamName: team.name, playerName: player.name });
+    if (!Array.isArray(qg.buzzQueue)) qg.buzzQueue = [];
+    const existingQueueIdx = qg.buzzQueue.findIndex(e => e && e.teamId === team.id);
+    if (existingQueueIdx !== -1 || qg.activeTurnTeamId === team.id) {
+      return cb({
+        success: false,
+        reason: 'already_queued',
+        position: existingQueueIdx !== -1 ? existingQueueIdx + 1 : 1,
+        error: 'Tu equipo ya presionó el botón en esta ronda.'
+      });
+    }
+
+    qg.buzzQueue.push({
+      teamId: team.id,
+      teamName: team.name,
+      teamColor: team.color,
+      playerName: player.name,
+      buzzedAt: Date.now()
+    });
+    const position = qg.buzzQueue.length;
+
+    if (qg.buzzerState === 'armed') {
+      const started = startQuizTeamTurn(team.id, player.name, !!qg.isReboundTurn);
+      return cb({ success: started, queued: false, position, teamId: team.id, teamName: team.name, playerName: player.name });
+    }
+
+    // Otro equipo ya está respondiendo -> registrar orden de presión en la cola para el rebote
+    qg.updatedAt = Date.now();
+    io.emit('state-update', liveState);
+    return cb({ success: true, queued: true, position, teamId: team.id, teamName: team.name, playerName: player.name });
   });
 
   // El jugador del equipo en turno marca una respuesta (A, B, C o D) desde su teléfono

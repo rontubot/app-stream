@@ -6026,7 +6026,11 @@ function syncQuizGameAdminUI(qg) {
     } else if (isAnswering) {
       qgLiveBuzzerStatePill.className = 'px-2 py-0.5 rounded bg-red-500 text-white text-[10px] font-mono font-extrabold uppercase animate-pulse';
       qgLiveBuzzerStatePill.textContent = qg.buzzerState === 'paused' ? '⏸️ PAUSADO' : (qg.isReboundTurn ? '⚡ REBOTE (10s)' : '🚨 ¡PRESIONARON!');
-      qgLiveHeadline.textContent = `TURNO DE ${activeTeam.name} (${qg.buzzedByPlayer || ''})`;
+      const qList = Array.isArray(qg.buzzQueue) ? qg.buzzQueue : [];
+      const queueSummary = qList.length > 1
+        ? ` • Cola: ${qList.map((e, i) => `${i + 1}° ${e.teamName}`).join(' → ')}`
+        : '';
+      qgLiveHeadline.textContent = `TURNO DE ${activeTeam.name} (${qg.buzzedByPlayer || ''})${queueSummary}`;
     } else if (qg.buzzerState === 'armed') {
       qgLiveBuzzerStatePill.className = 'px-2 py-0.5 rounded bg-cyber-green text-black text-[10px] font-mono font-extrabold uppercase animate-pulse';
       qgLiveBuzzerStatePill.textContent = '🔴 BOTÓN ACTIVO';

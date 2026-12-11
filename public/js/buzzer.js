@@ -87,16 +87,17 @@ if (myIdentity.teamId) {
 // ============================================================
 const MOBILE_SFX_CONFIG = {
   buzz: { url: '/assets/sfx/buzzer-alert.mp3?v=2', volume: 0.9, maxDurationMs: 2500 },
-  rebound: { url: '/assets/sfx/rebound-alert.mp3?v=2', volume: 0.85, maxDurationMs: 2200 },
+  rebound: { url: '/assets/sfx/rebound-alert.mp3?v=3', volume: 0.82, maxDurationMs: 1800 },
   check: { url: '/assets/sfx/answer-correct.mp3?v=2', volume: 0.9, maxDurationMs: 3000 },
   fail: { url: '/assets/sfx/answer-wrong.mp3?v=2', volume: 0.9, maxDurationMs: 2600 },
-  tick: { url: '/assets/sfx/countdown-tick.mp3?v=2', volume: 0.7, maxDurationMs: 800 },
+  tick: { url: '/assets/sfx/countdown-tick.mp3?v=3', volume: 0.72, loop: true },
   winner: { url: '/assets/sfx/winner-fanfare.mp3?v=2', volume: 0.95, maxDurationMs: 4200 }
 };
 
 const mobileSfxInstances = {};
 const mobileSfxTimers = {};
 let mobileAudioUnlocked = false;
+let isMobileClockTicking = false;
 
 function initMobileSfxPool() {
   Object.entries(MOBILE_SFX_CONFIG).forEach(([key, cfg]) => {
@@ -104,11 +105,34 @@ function initMobileSfxPool() {
       const a = new Audio(cfg.url);
       a.preload = 'auto';
       a.volume = cfg.volume;
+      if (cfg.loop) a.loop = true;
       mobileSfxInstances[key] = a;
     } catch (e) {}
   });
 }
 initMobileSfxPool();
+
+function stopMobileClockTickTock() {
+  isMobileClockTicking = false;
+  stopMobileSfx('tick');
+}
+
+function startMobileClockTickTock() {
+  if (isMobileClockTicking || !soundEnabled) return;
+  const cfg = MOBILE_SFX_CONFIG.tick;
+  if (!cfg) return;
+  try {
+    const a = mobileSfxInstances.tick || new Audio(cfg.url);
+    mobileSfxInstances.tick = a;
+    a.loop = true;
+    a.muted = false;
+    a.volume = cfg.volume;
+    a.currentTime = 0;
+    const p = a.play();
+    if (p && typeof p.catch === 'function') p.catch(() => {});
+    isMobileClockTicking = true;
+  } catch (e) {}
+}
 
 function unlockAudio() {
   if (mobileAudioUnlocked) return;
@@ -158,9 +182,9 @@ function playMobileRealSfx(key) {
   const cfg = MOBILE_SFX_CONFIG[key];
   if (!cfg) return;
 
-  if (key === 'check' || key === 'fail' || key === 'winner' || key === 'rebound') {
-    stopMobileSfx('buzz');
-    stopMobileSfx('tick');
+  if (key === 'check' || key === 'fail' || key === 'winner' || key === 'rebound' || key === 'buzz') {
+    stopMobileClockTickTock();
+    if (key !== 'buzz') stopMobileSfx('buzz');
   }
   stopMobileSfx(key);
 
@@ -528,12 +552,36 @@ function renderLiveScreen(state) {
       buzzerSubText.textContent = qg.isReboundTurn ? 'Turno por rebote • ¡Marca tu respuesta!' : `Presionó: ${qg.buzzedByPlayer || ''}`;
       liveFooterHint.textContent = '¡Toca la respuesta correcta arriba antes de que llegue a 0!';
     } else {
+      const queue = Array.isArray(qg.buzzQueue) ? qg.buzzQueue : [];
+      const myQueueIdx = queue.findIndex(e => e && e.teamId === myIdentity.teamId);
+      const canQueueNow = !isMyTeamLocked && myQueueIdx === -1 && qg.buzzerState === 'answering';
+
       turnBanner.classList.add('state-other-turn');
-      turnBanner.textContent = `⏳ RESPONDE ${activeTeam.name} (${qg.buzzedByPlayer || ''})`;
-      buzzerEmoji.textContent = '🔒';
-      buzzerMainText.textContent = 'OCUPADO';
-      buzzerSubText.textContent = `Si fallan o se acaba el tiempo, ¡puede tocarles el rebote!`;
-      liveFooterHint.textContent = `Respondiendo: ${activeTeam.name}`;
+      if (myQueueIdx !== -1) {
+        const myPos = myQueueIdx + 1;
+        turnBanner.textContent = `✋ ¡ESTÁS #${myPos} EN COLA! RESPONDE ${activeTeam.name}`;
+        btnEmergencyBuzzer.disabled = true;
+        buzzerEmoji.textContent = `#${myPos}`;
+        buzzerMainText.textContent = 'EN COLA';
+        buzzerSubText.textContent = 'Si fallan, ¡le toca a tu equipo por orden!';
+        liveFooterHint.textContent = `Posición #${myPos} registrada — esperando turno`;
+      } else if (canQueueNow) {
+        turnBanner.textContent = `⏳ RESPONDE ${activeTeam.name} • ¡PRESIONA PARA PEDIR TURNO!`;
+        buzzerHousing.classList.add('is-armed');
+        btnEmergencyBuzzer.classList.add('is-armed');
+        btnEmergencyBuzzer.disabled = false;
+        buzzerEmoji.textContent = '✋';
+        buzzerMainText.textContent = 'PEDIR TURNO';
+        buzzerSubText.textContent = 'Presiona rápido para ser el siguiente si fallan';
+        liveFooterHint.textContent = 'El más rápido en presionar se lleva el siguiente turno';
+      } else {
+        turnBanner.textContent = `⏳ RESPONDE ${activeTeam.name} (${qg.buzzedByPlayer || ''})`;
+        btnEmergencyBuzzer.disabled = true;
+        buzzerEmoji.textContent = '🔒';
+        buzzerMainText.textContent = 'OCUPADO';
+        buzzerSubText.textContent = isMyTeamLocked ? 'Tu equipo ya intentó esta pregunta' : 'Esperando resolución de turno';
+        liveFooterHint.textContent = `Respondiendo: ${activeTeam.name}`;
+      }
     }
     return;
   }
@@ -596,26 +644,28 @@ function updateCountdownTick() {
       const pct = Math.max(0, Math.min(100, (remMs / totalMs) * 100));
       timerBarFill.style.width = `${pct}%`;
 
-      if (remMs <= 3200 && remMs > 0) {
+      if (remMs <= 4200 && remMs > 120) {
         timerDigits.classList.add('urgent');
-        const wholeSec = Math.ceil(remMs / 1000);
-        if (wholeSec !== lastUrgentBeepSec && qg.activeTurnTeamId === myIdentity.teamId) {
-          lastUrgentBeepSec = wholeSec;
-          playBeep(880, 0.08, 0.14);
-          vibratePhone(40);
+        if (qg.activeTurnTeamId === myIdentity.teamId) {
+          startMobileClockTickTock();
+        } else if (isMobileClockTicking) {
+          stopMobileClockTickTock();
         }
       } else {
         timerDigits.classList.remove('urgent');
-        lastUrgentBeepSec = null;
+        if (isMobileClockTicking) stopMobileClockTickTock();
       }
     } else if (qg.buzzerState === 'paused' && typeof qg.pausedRemainingMs === 'number') {
       timerDigits.textContent = (qg.pausedRemainingMs / 1000).toFixed(1);
       const pct = Math.max(0, Math.min(100, (qg.pausedRemainingMs / totalMs) * 100));
       timerBarFill.style.width = `${pct}%`;
       timerDigits.classList.remove('urgent');
-    } else {
-      lastUrgentBeepSec = null;
+      if (isMobileClockTicking) stopMobileClockTickTock();
+    } else if (isMobileClockTicking) {
+      stopMobileClockTickTock();
     }
+  } else if (isMobileClockTicking) {
+    stopMobileClockTickTock();
   }
   requestAnimationFrame(updateCountdownTick);
 }
@@ -670,10 +720,11 @@ btnToggleSound.addEventListener('click', () => {
   soundEnabled = !soundEnabled;
   if (soundEnabled) {
     unlockAudio();
-    playBeep(660, 0.08, 0.12);
+    playReboundSound();
     btnToggleSound.textContent = '🔊 Audio';
     btnToggleSound.classList.add('active');
   } else {
+    stopMobileClockTickTock();
     btnToggleSound.textContent = '🔇 Mudo';
     btnToggleSound.classList.remove('active');
   }
@@ -693,7 +744,11 @@ function triggerBuzzerPress(e) {
     teamId: myIdentity.teamId
   }, (res) => {
     if (res && res.success) {
-      playEmergencyAlarmSound();
+      if (res.queued) {
+        vibratePhone(50);
+      } else {
+        playEmergencyAlarmSound();
+      }
     }
   });
 }
