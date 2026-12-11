@@ -710,8 +710,11 @@ socket.on('state-update', (state) => {
     if (selectTtsPitch && typeof state.chatOverlay.ttsPitch === 'number') {
       selectTtsPitch.value = String(state.chatOverlay.ttsPitch);
     }
-    if (selectTtsVoice && state.chatOverlay.ttsVoiceName) {
-      selectTtsVoice.value = state.chatOverlay.ttsVoiceName;
+    if (selectTtsVoice) {
+      const normalizedVoice = typeof resolveAdminCuratedTtsVoice === 'function'
+        ? resolveAdminCuratedTtsVoice(state.chatOverlay.ttsVoiceName)
+        : (state.chatOverlay.ttsVoiceName || 'es-ES-AlvaroNeural');
+      selectTtsVoice.value = normalizedVoice;
     }
   }
 
@@ -745,6 +748,11 @@ socket.on('state-update', (state) => {
   if (state.quiz && typeof state.quiz === 'object') {
     if (typeof syncQuizAdminUI === 'function') {
       syncQuizAdminUI(state.quiz);
+    }
+  }
+  if (state.quizGame && typeof state.quizGame === 'object') {
+    if (typeof syncQuizGameAdminUI === 'function') {
+      syncQuizGameAdminUI(state.quizGame);
     }
   }
 
@@ -2291,68 +2299,68 @@ if (inputChatPrefix) {
   });
 }
 
-// Población dinámica de voces instaladas en el sistema / navegador
+// Catálogo limpio de 4 voces neuronales reales (2 Masculinas + 2 Femeninas)
+const ADMIN_CURATED_TTS_VOICES = [
+  { id: 'es-ES-AlvaroNeural', label: '🎩 Masculino — Álvaro (España • Locutor)', gender: 'male' },
+  { id: 'es-AR-TomasNeural', label: '🇦🇷 Masculino — Tomás (Argentina)', gender: 'male' },
+  { id: 'es-AR-ElenaNeural', label: '🇦🇷 Femenino — Elena (Argentina)', gender: 'female' },
+  { id: 'es-MX-DaliaNeural', label: '🇲🇽 Femenino — Dalia (Latino)', gender: 'female' }
+];
+
+function resolveAdminCuratedTtsVoice(rawName = '') {
+  const val = String(rawName || '').trim();
+  if (ADMIN_CURATED_TTS_VOICES.some(v => v.id === val)) return val;
+  const lower = val.toLowerCase();
+  if (lower.includes('tomas') || lower.includes('tomás')) return 'es-AR-TomasNeural';
+  if (lower.includes('elena')) return 'es-AR-ElenaNeural';
+  if (lower.includes('dalia') || lower.includes('sabina') || lower.includes('elvira') || lower.includes('female') || lower.includes('femenin')) {
+    return 'es-MX-DaliaNeural';
+  }
+  return 'es-ES-AlvaroNeural';
+}
+
 function populateVoiceDropdown() {
-  if (!selectTtsVoice || !('speechSynthesis' in window)) return;
+  if (!selectTtsVoice) return;
 
-  const voices = window.speechSynthesis.getVoices();
-  if (!voices || voices.length === 0) return;
+  const currentRaw = (currentLiveState.chatOverlay && currentLiveState.chatOverlay.ttsVoiceName) || selectTtsVoice.value || 'es-ES-AlvaroNeural';
+  const selectedId = resolveAdminCuratedTtsVoice(currentRaw);
 
-  const currentSelected = selectTtsVoice.value || (currentLiveState.chatOverlay ? currentLiveState.chatOverlay.ttsVoiceName : '');
   selectTtsVoice.innerHTML = '';
 
-  const esVoices = voices.filter(v => v.lang && (v.lang.toLowerCase().startsWith('es') || v.lang.toLowerCase().includes('spanish')));
-  const otherVoices = voices.filter(v => !esVoices.includes(v));
+  const groupMale = document.createElement('optgroup');
+  groupMale.label = '🎙️ Voces Masculinas';
+  ADMIN_CURATED_TTS_VOICES.filter(v => v.gender === 'male').forEach(v => {
+    const opt = document.createElement('option');
+    opt.value = v.id;
+    opt.textContent = v.label;
+    groupMale.appendChild(opt);
+  });
+  selectTtsVoice.appendChild(groupMale);
 
-  if (esVoices.length > 0) {
-    const optGroupEs = document.createElement('optgroup');
-    optGroupEs.label = '🇪🇸 Voces en Español (Recomendadas)';
-    esVoices.forEach(v => {
-      const opt = document.createElement('option');
-      opt.value = v.name;
-      opt.textContent = `${v.name} (${v.lang})`;
-      optGroupEs.appendChild(opt);
-    });
-    selectTtsVoice.appendChild(optGroupEs);
-  }
+  const groupFemale = document.createElement('optgroup');
+  groupFemale.label = '🎙️ Voces Femeninas';
+  ADMIN_CURATED_TTS_VOICES.filter(v => v.gender === 'female').forEach(v => {
+    const opt = document.createElement('option');
+    opt.value = v.id;
+    opt.textContent = v.label;
+    groupFemale.appendChild(opt);
+  });
+  selectTtsVoice.appendChild(groupFemale);
 
-  if (otherVoices.length > 0) {
-    const optGroupOther = document.createElement('optgroup');
-    optGroupOther.label = '🌐 Otras Voces del Sistema';
-    otherVoices.forEach(v => {
-      const opt = document.createElement('option');
-      opt.value = v.name;
-      opt.textContent = `${v.name} (${v.lang})`;
-      optGroupOther.appendChild(opt);
-    });
-    selectTtsVoice.appendChild(optGroupOther);
-  }
-
-  if (currentSelected) {
-    selectTtsVoice.value = currentSelected;
-  } else if (esVoices.length > 0) {
-    const best = esVoices.find(v => {
-      const n = v.name.toLowerCase();
-      return n.includes('alvaro') || n.includes('jorge') || n.includes('raul') || n.includes('alonso') || n.includes('diego');
-    }) || esVoices[0];
-    selectTtsVoice.value = best.name;
-  }
+  selectTtsVoice.value = selectedId;
 
   if (voiceDetectedCount) {
-    voiceDetectedCount.textContent = `${esVoices.length} voces en español detectadas (${voices.length} totales en tu sistema)`;
+    voiceDetectedCount.textContent = '4 voces neuronales reales (2 Masculinas • 2 Femeninas)';
   }
 }
 
-if ('speechSynthesis' in window) {
-  populateVoiceDropdown();
-  window.speechSynthesis.onvoiceschanged = populateVoiceDropdown;
-}
+populateVoiceDropdown();
 
 function emitChatTtsConfig() {
   const style = selectTtsStyle ? selectTtsStyle.value : 'equipo';
   const rate = selectTtsRate ? parseFloat(selectTtsRate.value) : 0.93;
   const pitch = selectTtsPitch ? parseFloat(selectTtsPitch.value) : 0.82;
-  const voiceName = selectTtsVoice ? selectTtsVoice.value : '';
+  const voiceName = selectTtsVoice ? resolveAdminCuratedTtsVoice(selectTtsVoice.value) : 'es-ES-AlvaroNeural';
 
   socket.emit('update-chat-tts-config', { style, rate, pitch, voiceName });
 }
@@ -2361,7 +2369,10 @@ if (selectTtsVoice) {
   selectTtsVoice.addEventListener('change', () => {
     emitChatTtsConfig();
     playAdminButlerPreview('Voz configurada y lista para el stream', 'Equipo');
-    showToast(`🎙️ Voz seleccionada: ${selectTtsVoice.value}`);
+    const selectedLabel = selectTtsVoice.options[selectTtsVoice.selectedIndex]
+      ? selectTtsVoice.options[selectTtsVoice.selectedIndex].text
+      : selectTtsVoice.value;
+    showToast(`🎙️ Voz seleccionada: ${selectedLabel}`);
   });
 }
 
@@ -4788,6 +4799,7 @@ const quizFormId = document.getElementById('quiz-form-id');
 const btnQuizTypeMultiple = document.getElementById('btn-quiz-type-multiple');
 const btnQuizTypeBoolean = document.getElementById('btn-quiz-type-boolean');
 const quizInputCategory = document.getElementById('quiz-input-category');
+const quizSelectSection = document.getElementById('quiz-select-section');
 const quizSelectStage = document.getElementById('quiz-select-stage');
 const quizSelectCorrect = document.getElementById('quiz-select-correct');
 const quizSelectCorrectOptC = document.getElementById('quiz-select-correct-opt-C');
@@ -4839,15 +4851,78 @@ const quizBankCountBadge = document.getElementById('quiz-bank-count-badge');
 const quizBankList = document.getElementById('quiz-bank-list');
 const btnQuizRestoreOfficial = document.getElementById('btn-quiz-restore-official');
 const btnQuizPrevQuestion = document.getElementById('btn-quiz-prev-question');
+const btnQuizRandomQuestion = document.getElementById('btn-quiz-random-question');
 const btnQuizNextQuestion = document.getElementById('btn-quiz-next-question');
+const countSectionAnime = document.getElementById('count-section-anime');
+const countSectionJuegos = document.getElementById('count-section-juegos');
+const quizFiltersAnime = document.getElementById('quiz-filters-anime');
+const quizFiltersJuegos = document.getElementById('quiz-filters-juegos');
+const quizJuegosGameFilter = document.getElementById('quiz-juegos-game-filter');
+const quizJuegosSearch = document.getElementById('quiz-juegos-search');
 
-const LS_QUESTIONS_KEY = 'birraverde_quiz_questions_v3';
+const QUIZ_GAMES_OPTIONS = [
+  { id: 'minecraft', name: 'Minecraft', icon: '⛏️' },
+  { id: 'fortnite', name: 'Fortnite', icon: '🚌' },
+  { id: 'free-fire', name: 'Free Fire', icon: '🔥' },
+  { id: 'lol', name: 'League of Legends', icon: '⚔️' },
+  { id: 'cod', name: 'Call of Duty', icon: '🎯' },
+  { id: 'assassins-creed', name: "Assassin's Creed", icon: '🦅' },
+  { id: 'wow', name: 'World of Warcraft', icon: '🐉' },
+  { id: 'dota2', name: 'Dota 2', icon: '🛡️' },
+  { id: 'overwatch', name: 'Overwatch', icon: '⚡' },
+  { id: 'gtavi', name: 'Grand Theft Auto VI', icon: '🌴' },
+  { id: 'warcraft', name: 'Warcraft (saga clásica)', icon: '🪓' },
+  { id: 'among-us', name: 'Among Us', icon: '🚨' },
+  { id: 'hearthstone', name: 'Hearthstone', icon: '🃏' },
+  { id: 'diablo', name: 'Diablo', icon: '😈' },
+  { id: 'final-fantasy', name: 'Final Fantasy', icon: '✨' }
+];
+const QUIZ_GAMES_MAP = Object.fromEntries(QUIZ_GAMES_OPTIONS.map(g => [g.id, g]));
+
+const LS_QUESTIONS_KEY = 'birraverde_quiz_questions_v4';
 let questionsBank = [];
 let isQuizPanelOpen = false;
 let hasInitializedQuizEditor = false;
 let currentEditorCorrectOption = 'A';
 let currentEditorQuizType = 'multiple'; // 'multiple' | 'boolean'
-let currentQuizStageFilter = 'all'; // 'all' | 'etapa1' | 'etapa2' | 'etapa3'
+let currentQuizSectionTab = 'anime'; // 'anime' | 'juegos'
+let currentQuizStageFilter = 'all'; // para Anime: 'all' | 'etapa1' | 'etapa2' | 'etapa3'
+let currentQuizGameFilter = 'all'; // para Juegos: 'all' | game id
+let currentQuizSearchTerm = '';
+
+function populateQuizEditorStageOptions(section, preferredStage = '') {
+  if (!quizSelectStage) return;
+  const isJuegos = section === 'juegos';
+  if (isJuegos) {
+    quizSelectStage.innerHTML = QUIZ_GAMES_OPTIONS
+      .map(g => `<option value="${g.id}">${g.icon} ${g.name}</option>`)
+      .join('') + `<option value="custom-juegos">Personalizada (Juegos)</option>`;
+    quizSelectStage.value = (preferredStage && (QUIZ_GAMES_MAP[preferredStage] || preferredStage === 'custom-juegos'))
+      ? preferredStage
+      : 'minecraft';
+  } else {
+    quizSelectStage.innerHTML = `
+      <option value="etapa1">Etapa 1 (Selección)</option>
+      <option value="etapa2">Etapa 2 (V / F)</option>
+      <option value="etapa3">Etapa 3 (Frases)</option>
+      <option value="custom">Personalizada</option>
+    `;
+    quizSelectStage.value = ['etapa1', 'etapa2', 'etapa3', 'custom'].includes(preferredStage)
+      ? preferredStage
+      : 'etapa1';
+  }
+}
+
+if (quizSelectSection) {
+  quizSelectSection.addEventListener('change', () => {
+    const sec = quizSelectSection.value === 'juegos' ? 'juegos' : 'anime';
+    populateQuizEditorStageOptions(sec);
+    if (sec === 'juegos' && quizInputCategory) {
+      const g = QUIZ_GAMES_MAP[quizSelectStage?.value];
+      quizInputCategory.value = g ? `JUEGOS • ${g.name.toUpperCase()}` : 'JUEGOS • TRIVIA GEEK';
+    }
+  });
+}
 
 function toggleQuizModule(forceState) {
   if (typeof forceState === 'boolean') {
@@ -5055,12 +5130,17 @@ if (btnQuizClearLocked) {
 
 function collectQuizEditorPayload() {
   const isBool = currentEditorQuizType === 'boolean';
-  const stage = (quizSelectStage ? quizSelectStage.value : (isBool ? 'etapa2' : 'etapa1'));
+  const section = (quizSelectSection && quizSelectSection.value === 'juegos') ? 'juegos' : 'anime';
+  const stage = (quizSelectStage ? quizSelectStage.value : (section === 'juegos' ? 'minecraft' : (isBool ? 'etapa2' : 'etapa1')));
+  const gameObj = section === 'juegos' ? QUIZ_GAMES_MAP[stage] : null;
+  const game = gameObj ? gameObj.name : '';
   const defaultBoolA = stage === 'etapa3' ? 'NARUTO' : 'VERDADERO';
   const defaultBoolB = stage === 'etapa3' ? 'FILÓSOFO' : 'FALSO';
-  const defaultCat = stage === 'etapa3'
-    ? 'ETAPA 3 • ¿NARUTO O FILÓSOFO?'
-    : (isBool ? 'ETAPA 2 • VERDADERO O FALSO' : 'ETAPA 1 • SELECCIÓN MÚLTIPLE');
+  const defaultCat = section === 'juegos'
+    ? (game ? `JUEGOS • ${game.toUpperCase()}` : 'JUEGOS • TRIVIA GEEK')
+    : (stage === 'etapa3'
+      ? 'ETAPA 3 • ¿NARUTO O FILÓSOFO?'
+      : (isBool ? 'ETAPA 2 • VERDADERO O FALSO' : 'ETAPA 1 • SELECCIÓN MÚLTIPLE'));
   const category = (quizInputCategory ? quizInputCategory.value.trim() : '') || defaultCat;
   const question = (quizInputQuestion ? quizInputQuestion.value.trim() : '');
   const explanation = (quizInputExplanation ? quizInputExplanation.value.trim() : '');
@@ -5075,7 +5155,9 @@ function collectQuizEditorPayload() {
 
   return {
     questionId,
+    section,
     stage,
+    game,
     type: isBool ? 'boolean' : 'multiple',
     category,
     question,
@@ -5088,12 +5170,20 @@ function collectQuizEditorPayload() {
 function loadQuestionIntoQuizEditor(q) {
   if (!q) return;
   const qType = q.type === 'boolean' ? 'boolean' : 'multiple';
-  const qStage = q.stage || (qType === 'boolean' ? 'etapa2' : 'etapa1');
+  const qSection = (q.section === 'juegos' || QUIZ_GAMES_MAP[q.stage]) ? 'juegos' : 'anime';
+  const qStage = q.stage || (qSection === 'juegos' ? 'minecraft' : (qType === 'boolean' ? 'etapa2' : 'etapa1'));
   const defaultBoolA = qStage === 'etapa3' ? 'NARUTO' : 'VERDADERO';
   const defaultBoolB = qStage === 'etapa3' ? 'FILÓSOFO' : 'FALSO';
   if (quizFormId) quizFormId.value = q.id || q.questionId || '';
-  if (quizSelectStage) quizSelectStage.value = qStage;
-  if (quizInputCategory) quizInputCategory.value = q.category || (qStage === 'etapa3' ? 'ETAPA 3 • ¿NARUTO O FILÓSOFO?' : (qType === 'boolean' ? 'ETAPA 2 • VERDADERO O FALSO' : 'ETAPA 1 • SELECCIÓN MÚLTIPLE'));
+  if (quizSelectSection) quizSelectSection.value = qSection;
+  populateQuizEditorStageOptions(qSection, qStage);
+  if (quizInputCategory) {
+    quizInputCategory.value = q.category || (
+      qSection === 'juegos'
+        ? `JUEGOS • ${(q.game || QUIZ_GAMES_MAP[qStage]?.name || 'TRIVIA GEEK').toUpperCase()}`
+        : (qStage === 'etapa3' ? 'ETAPA 3 • ¿NARUTO O FILÓSOFO?' : (qType === 'boolean' ? 'ETAPA 2 • VERDADERO O FALSO' : 'ETAPA 1 • SELECCIÓN MÚLTIPLE'))
+    );
+  }
   if (quizInputQuestion) quizInputQuestion.value = q.question || '';
   if (quizInputExplanation) quizInputExplanation.value = q.explanation || '';
   if (quizInputOpts.A) quizInputOpts.A.value = (q.options && q.options.A) || (qType === 'boolean' ? defaultBoolA : '');
@@ -5232,7 +5322,9 @@ if (btnQuizSaveBank) {
 
     const qData = {
       id: payload.questionId,
+      section: payload.section,
       stage: payload.stage,
+      game: payload.game,
       type: payload.type,
       category: payload.category,
       question: payload.question,
@@ -5245,7 +5337,7 @@ if (btnQuizSaveBank) {
       if (res && res.question && quizFormId) {
         quizFormId.value = res.question.id;
       }
-      showToast(`💾 Pregunta guardada en el banco`);
+      showToast(`💾 Pregunta guardada en el banco (${payload.section === 'juegos' ? 'Juegos' : 'Anime'})`);
     });
   });
 }
@@ -5253,17 +5345,78 @@ if (btnQuizSaveBank) {
 if (btnQuizRestoreOfficial) {
   btnQuizRestoreOfficial.addEventListener('click', () => {
     socket.emit('quiz-restore-official', (res) => {
-      showToast(`✅ Banco de 30 preguntas oficiales verificado (${res?.count || 30} preguntas disponibles)`);
+      showToast(`✅ Banco oficial verificado (${res?.count || 180} preguntas: Anime + Juegos)`);
     });
   });
 }
 
-function getFilteredQuestionsBank() {
-  if (currentQuizStageFilter === 'all') return questionsBank;
-  return questionsBank.filter(q => q.stage === currentQuizStageFilter);
+function getQuestionSection(q) {
+  if (!q) return 'anime';
+  if (q.section === 'juegos') return 'juegos';
+  if (q.section === 'anime') return 'anime';
+  return (QUIZ_GAMES_MAP[q.stage] || String(q.id || '').startsWith('juegos-')) ? 'juegos' : 'anime';
 }
 
-// Filtros por etapa en el banco de preguntas
+function getFilteredQuestionsBank() {
+  const inSection = questionsBank.filter(q => getQuestionSection(q) === currentQuizSectionTab);
+  if (currentQuizSectionTab === 'juegos') {
+    let list = currentQuizGameFilter === 'all'
+      ? inSection
+      : inSection.filter(q => q.stage === currentQuizGameFilter);
+    if (currentQuizSearchTerm) {
+      const term = currentQuizSearchTerm.toLowerCase();
+      list = list.filter(q =>
+        String(q.question || '').toLowerCase().includes(term) ||
+        String(q.game || '').toLowerCase().includes(term) ||
+        String(q.category || '').toLowerCase().includes(term)
+      );
+    }
+    return list;
+  }
+  if (currentQuizStageFilter === 'all') return inSection;
+  return inSection.filter(q => q.stage === currentQuizStageFilter);
+}
+
+// Pestañas Principales de Sección: ANIME vs JUEGOS
+function setQuizSectionTab(section) {
+  currentQuizSectionTab = section === 'juegos' ? 'juegos' : 'anime';
+  document.querySelectorAll('.btn-quiz-section-tab').forEach((btn) => {
+    const tab = btn.getAttribute('data-section-tab');
+    const isActive = tab === currentQuizSectionTab;
+    if (isActive) {
+      btn.className = tab === 'juegos'
+        ? 'btn-quiz-section-tab py-2 px-3 rounded-xl bg-cyber-green text-black font-chakra font-extrabold text-xs uppercase transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_0_14px_rgba(0,255,102,0.3)]'
+        : 'btn-quiz-section-tab py-2 px-3 rounded-xl bg-amber-400 text-black font-chakra font-extrabold text-xs uppercase transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_0_12px_rgba(251,191,36,0.28)]';
+    } else {
+      btn.className = 'btn-quiz-section-tab py-2 px-3 rounded-xl bg-cyber-card border border-cyber-border hover:border-amber-400 text-gray-200 font-chakra font-extrabold text-xs uppercase transition-all flex items-center justify-center gap-1.5 cursor-pointer';
+    }
+  });
+  if (quizFiltersAnime) quizFiltersAnime.classList.toggle('hidden', currentQuizSectionTab !== 'anime');
+  if (quizFiltersJuegos) quizFiltersJuegos.classList.toggle('hidden', currentQuizSectionTab !== 'juegos');
+  renderQuestionsBankList();
+}
+
+document.querySelectorAll('.btn-quiz-section-tab').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    setQuizSectionTab(btn.getAttribute('data-section-tab'));
+  });
+});
+
+if (quizJuegosGameFilter) {
+  quizJuegosGameFilter.addEventListener('change', (e) => {
+    currentQuizGameFilter = e.target.value || 'all';
+    renderQuestionsBankList();
+  });
+}
+
+if (quizJuegosSearch) {
+  quizJuegosSearch.addEventListener('input', (e) => {
+    currentQuizSearchTerm = (e.target.value || '').trim();
+    renderQuestionsBankList();
+  });
+}
+
+// Filtros por etapa en la sección ANIME
 document.querySelectorAll('.btn-quiz-stage-filter').forEach((btn) => {
   btn.addEventListener('click', () => {
     currentQuizStageFilter = btn.getAttribute('data-stage-filter') || 'all';
@@ -5279,7 +5432,28 @@ document.querySelectorAll('.btn-quiz-stage-filter').forEach((btn) => {
   });
 });
 
-// Navegación Rápida: Pregunta Anterior / Siguiente Pregunta
+function emitLaunchBankQuestion(targetQ, toastLabel) {
+  if (!targetQ) return;
+  loadQuestionIntoQuizEditor(targetQ);
+  socket.emit('quiz-show-hud', {
+    questionId: targetQ.id,
+    section: getQuestionSection(targetQ),
+    stage: targetQ.stage || 'etapa1',
+    game: targetQ.game || QUIZ_GAMES_MAP[targetQ.stage]?.name || '',
+    type: targetQ.type || 'multiple',
+    category: targetQ.category || '¿QUIÉN QUIERE SER MILLONARIO? • BIRRAVERDE',
+    question: targetQ.question,
+    options: targetQ.options,
+    correctOption: targetQ.correctOption || 'A',
+    explanation: targetQ.explanation || '',
+    selectedOption: null,
+    showCorrect: false
+  }, () => {
+    showToast(toastLabel || `🎬 Lanzada a OBS: ${targetQ.category || 'Pregunta'}`);
+  });
+}
+
+// Navegación Rápida: Pregunta Anterior / Aleatoria / Siguiente Pregunta
 function stepQuestionInBank(direction = 1) {
   const list = getFilteredQuestionsBank();
   if (list.length === 0) return;
@@ -5291,29 +5465,28 @@ function stepQuestionInBank(direction = 1) {
   } else {
     idx = (idx + direction + list.length) % list.length;
   }
+  emitLaunchBankQuestion(list[idx]);
+}
 
-  const targetQ = list[idx];
-  if (!targetQ) return;
-
-  loadQuestionIntoQuizEditor(targetQ);
-  socket.emit('quiz-show-hud', {
-    questionId: targetQ.id,
-    stage: targetQ.stage || 'etapa1',
-    type: targetQ.type || 'multiple',
-    category: targetQ.category || '¿QUIÉN QUIERE SER MILLONARIO? • BIRRAVERDE',
-    question: targetQ.question,
-    options: targetQ.options,
-    correctOption: targetQ.correctOption || 'A',
-    explanation: targetQ.explanation || '',
-    selectedOption: null,
-    showCorrect: false
-  }, () => {
-    showToast(`🎬 Lanzada a OBS: ${targetQ.category || 'Pregunta'}`);
-  });
+function launchRandomQuestionInBank() {
+  const list = getFilteredQuestionsBank();
+  if (list.length === 0) {
+    showToast('⚠️ No hay preguntas en el filtro actual', 'error');
+    return;
+  }
+  const playedIds = new Set(currentLiveState.quizGame?.playedQuestionIds || []);
+  const unplayed = list.filter(q => !playedIds.has(q.id));
+  const pool = unplayed.length > 0 ? unplayed : list;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  emitLaunchBankQuestion(pick, `🎲 Pregunta aleatoria lanzada: ${pick.game || pick.category}`);
 }
 
 if (btnQuizPrevQuestion) {
   btnQuizPrevQuestion.addEventListener('click', () => stepQuestionInBank(-1));
+}
+
+if (btnQuizRandomQuestion) {
+  btnQuizRandomQuestion.addEventListener('click', () => launchRandomQuestionInBank());
 }
 
 if (btnQuizNextQuestion) {
@@ -5491,15 +5664,21 @@ socket.on('questions-updated', (list) => {
 
 function renderQuestionsBankList() {
   const totalCount = questionsBank.length;
+  const animeList = questionsBank.filter(q => getQuestionSection(q) === 'anime');
+  const juegosList = questionsBank.filter(q => getQuestionSection(q) === 'juegos');
   const filteredList = getFilteredQuestionsBank();
-  const cEtapa1 = questionsBank.filter(q => q.stage === 'etapa1').length;
-  const cEtapa2 = questionsBank.filter(q => q.stage === 'etapa2').length;
-  const cEtapa3 = questionsBank.filter(q => q.stage === 'etapa3').length;
+  const cEtapa1 = animeList.filter(q => q.stage === 'etapa1').length;
+  const cEtapa2 = animeList.filter(q => q.stage === 'etapa2').length;
+  const cEtapa3 = animeList.filter(q => q.stage === 'etapa3').length;
+  const playedSet = new Set(currentLiveState.quizGame?.playedQuestionIds || []);
 
-  // Actualizar contadores en botones de filtro
+  if (countSectionAnime) countSectionAnime.textContent = animeList.length;
+  if (countSectionJuegos) countSectionJuegos.textContent = juegosList.length;
+
+  // Actualizar contadores en botones de filtro de Anime
   document.querySelectorAll('.btn-quiz-stage-filter').forEach((btn) => {
     const f = btn.getAttribute('data-stage-filter');
-    if (f === 'all') btn.textContent = `Todas (${totalCount})`;
+    if (f === 'all') btn.textContent = `Todas (${animeList.length})`;
     else if (f === 'etapa1') btn.textContent = `Etapa 1: Selección (${cEtapa1})`;
     else if (f === 'etapa2') btn.textContent = `Etapa 2: V o F (${cEtapa2})`;
     else if (f === 'etapa3') btn.textContent = `Etapa 3: Frases (${cEtapa3})`;
@@ -5516,7 +5695,7 @@ function renderQuestionsBankList() {
   if (filteredList.length === 0) {
     quizBankList.innerHTML = `
       <div class="p-4 text-center bg-cyber-card/40 border border-dashed border-cyber-border rounded-xl text-gray-400 text-xs font-chakra">
-        No hay preguntas en esta etapa. Pulsa "Restaurar Set" o agrega una nueva pregunta.
+        No hay preguntas en este filtro. Pulsa "Restaurar Set" o agrega una nueva pregunta.
       </div>
     `;
     return;
@@ -5527,6 +5706,8 @@ function renderQuestionsBankList() {
     const item = document.createElement('div');
     const isCurrentActive = currentLiveState.quiz && (currentLiveState.quiz.questionId === q.id || currentLiveState.quiz.question === q.question);
     const isBool = q.type === 'boolean';
+    const isJuegos = getQuestionSection(q) === 'juegos';
+    const isPlayed = playedSet.has(q.id);
     item.className = `p-3 rounded-xl border transition-all flex flex-col gap-2 ${
       isCurrentActive
         ? 'bg-amber-500/15 border-amber-400 shadow-[0_0_12px_rgba(251,191,36,0.18)]'
@@ -5538,11 +5719,22 @@ function renderQuestionsBankList() {
       ? ((q.options && q.options[correctLetter]) || (correctLetter === 'A' ? 'VERDADERO' : 'FALSO'))
       : ((q.options && q.options[correctLetter]) || '');
 
-    const stageBadge = q.stage === 'etapa2'
-      ? `<span class="px-1.5 py-0.5 rounded bg-cyan-400/20 text-cyan-300 border border-cyan-400/40 text-[9px] font-mono font-bold uppercase">ETAPA 2 • V/F</span>`
-      : q.stage === 'etapa3'
-        ? `<span class="px-1.5 py-0.5 rounded bg-purple-400/20 text-purple-300 border border-purple-400/40 text-[9px] font-mono font-bold uppercase">ETAPA 3 • NARUTO O FILÓSOFO</span>`
-        : `<span class="px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 border border-amber-400/40 text-[9px] font-mono font-bold uppercase">ETAPA 1 • 4 OPC</span>`;
+    let stageBadge = '';
+    if (isJuegos) {
+      const gInfo = QUIZ_GAMES_MAP[q.stage];
+      const gLabel = gInfo ? `${gInfo.icon} ${gInfo.name}` : (q.game || 'JUEGOS');
+      stageBadge = `<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[9px] font-mono font-bold uppercase">${escapeModsHtml(gLabel)}</span>`;
+    } else if (q.stage === 'etapa2') {
+      stageBadge = `<span class="px-1.5 py-0.5 rounded bg-cyan-400/20 text-cyan-300 border border-cyan-400/40 text-[9px] font-mono font-bold uppercase">ETAPA 2 • V/F</span>`;
+    } else if (q.stage === 'etapa3') {
+      stageBadge = `<span class="px-1.5 py-0.5 rounded bg-purple-400/20 text-purple-300 border border-purple-400/40 text-[9px] font-mono font-bold uppercase">ETAPA 3 • NARUTO O FILÓSOFO</span>`;
+    } else {
+      stageBadge = `<span class="px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 border border-amber-400/40 text-[9px] font-mono font-bold uppercase">ETAPA 1 • 4 OPC</span>`;
+    }
+
+    const playedBadge = isPlayed
+      ? `<span class="px-1.5 py-0.5 rounded bg-gray-700/80 text-gray-300 text-[9px] font-mono uppercase">JUGADA</span>`
+      : '';
 
     item.innerHTML = `
       <div class="flex items-start justify-between gap-2">
@@ -5550,6 +5742,7 @@ function renderQuestionsBankList() {
           <div class="flex items-center gap-1.5 flex-wrap mb-1">
             <span class="px-1.5 py-0.5 rounded bg-black/50 text-gray-300 text-[9px] font-mono font-bold">#${idx + 1}</span>
             ${stageBadge}
+            ${playedBadge}
             <span class="px-1.5 py-0.5 rounded bg-cyber-green/20 text-cyber-green border border-cyber-green/40 text-[9px] font-mono font-bold">
               ✓ ${isBool ? correctText : `${correctLetter}) ${escapeModsHtml(correctText.slice(0, 24))}${correctText.length > 24 ? '...' : ''}`}
             </span>
@@ -5588,21 +5781,7 @@ function renderQuestionsBankList() {
 
     const btnLaunch = item.querySelector('.btn-launch-bank-q');
     btnLaunch.addEventListener('click', () => {
-      loadQuestionIntoQuizEditor(q);
-      socket.emit('quiz-show-hud', {
-        questionId: q.id,
-        stage: q.stage || 'etapa1',
-        type: q.type || 'multiple',
-        category: q.category || '¿QUIÉN QUIERE SER MILLONARIO? • BIRRAVERDE',
-        question: q.question,
-        options: q.options,
-        correctOption: q.correctOption || 'A',
-        explanation: q.explanation || '',
-        selectedOption: null,
-        showCorrect: false
-      }, () => {
-        showToast(`🎬 Pregunta #${idx + 1} lanzada a OBS en modo normal`);
-      });
+      emitLaunchBankQuestion(q, `🎬 Pregunta #${idx + 1} lanzada a OBS en modo normal`);
     });
 
     const btnDel = item.querySelector('.btn-del-bank-q');
@@ -5618,6 +5797,406 @@ function renderQuestionsBankList() {
 
   refreshIcons();
 }
+
+// ============================================================
+// CONSOLA ADMIN: MODO JUEGO ACTIVO POR EQUIPOS + BOTÓN DE EMERGENCIA
+// ============================================================
+const qgStatusBadge = document.getElementById('qg-status-badge');
+const btnQgToggleEnabled = document.getElementById('btn-qg-toggle-enabled');
+const textQgToggleEnabled = document.getElementById('text-qg-toggle-enabled');
+const btnQgResetMatch = document.getElementById('btn-qg-reset-match');
+const qgMobileLinkInput = document.getElementById('qg-mobile-link-input');
+const btnQgCopyLink = document.getElementById('btn-qg-copy-link');
+const qgConnectedPlayersCount = document.getElementById('qg-connected-players-count');
+const qgSelectTeamCount = document.getElementById('qg-select-team-count');
+const qgInputPoints = document.getElementById('qg-input-points');
+const qgInputTarget = document.getElementById('qg-input-target');
+const qgInputSeconds = document.getElementById('qg-input-seconds');
+const qgSelectReboundMode = document.getElementById('qg-select-rebound-mode');
+const qgCheckShowScoreboard = document.getElementById('qg-check-show-scoreboard');
+
+const qgLiveTimerBox = document.getElementById('qg-live-timer-box');
+const qgLiveTimerDigits = document.getElementById('qg-live-timer-digits');
+const qgLiveBuzzerStatePill = document.getElementById('qg-live-buzzer-state-pill');
+const qgLiveHeadline = document.getElementById('qg-live-headline');
+const btnQgJudgeCorrect = document.getElementById('btn-qg-judge-correct');
+const textQgJudgeCorrect = document.getElementById('text-qg-judge-correct');
+const btnQgJudgeWrong = document.getElementById('btn-qg-judge-wrong');
+const btnQgTogglePause = document.getElementById('btn-qg-toggle-pause');
+const textQgTogglePause = document.getElementById('text-qg-toggle-pause');
+const btnQgArmBuzzer = document.getElementById('btn-qg-arm-buzzer');
+const qgTeamsGrid = document.getElementById('qg-teams-grid');
+
+let latestQuizGameAdminState = null;
+
+if (qgMobileLinkInput) {
+  qgMobileLinkInput.value = `${window.location.origin}/buzzer`;
+}
+
+if (btnQgCopyLink && qgMobileLinkInput) {
+  btnQgCopyLink.addEventListener('click', () => {
+    const url = qgMobileLinkInput.value || `${window.location.origin}/buzzer`;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(() => {
+        showToast('📱 Enlace móvil copiado: compártelo con los jugadores');
+      }).catch(() => {
+        qgMobileLinkInput.select();
+        document.execCommand('copy');
+        showToast('📱 Enlace móvil copiado');
+      });
+    } else {
+      qgMobileLinkInput.select();
+      document.execCommand('copy');
+      showToast('📱 Enlace móvil copiado');
+    }
+  });
+}
+
+if (btnQgToggleEnabled) {
+  btnQgToggleEnabled.addEventListener('click', () => {
+    const nextEnabled = !(latestQuizGameAdminState && latestQuizGameAdminState.enabled);
+    socket.emit('quiz-game-config', { enabled: nextEnabled }, () => {
+      showToast(nextEnabled
+        ? '🚨 Modo Juego Activo por Equipos ACTIVADO'
+        : '⏹️ Modo Juego Activo por Equipos DESACTIVADO');
+    });
+  });
+}
+
+if (btnQgResetMatch) {
+  btnQgResetMatch.addEventListener('click', () => {
+    if (!confirm('¿Reiniciar todos los marcadores a 0 puntos para empezar una nueva partida? (Los jugadores seguirán en sus equipos)')) return;
+    socket.emit('quiz-game-reset-match', { clearPlayers: false }, () => {
+      showToast('🔄 Partida reiniciada: todos los equipos en 0 puntos');
+    });
+  });
+}
+
+if (qgSelectTeamCount) {
+  qgSelectTeamCount.addEventListener('change', (e) => {
+    const count = parseInt(e.target.value, 10) || 2;
+    socket.emit('quiz-game-config', { teamCount: count }, () => {
+      showToast(`👥 Juego configurado para ${count} equipos`);
+    });
+  });
+}
+
+if (qgInputPoints) {
+  qgInputPoints.addEventListener('change', (e) => {
+    const val = Math.max(1, parseInt(e.target.value, 10) || 10);
+    socket.emit('quiz-game-config', { pointsPerQuestion: val });
+  });
+}
+
+if (qgInputTarget) {
+  qgInputTarget.addEventListener('change', (e) => {
+    const val = Math.max(10, parseInt(e.target.value, 10) || 100);
+    socket.emit('quiz-game-config', { targetScore: val });
+  });
+}
+
+if (qgInputSeconds) {
+  qgInputSeconds.addEventListener('change', (e) => {
+    const val = Math.max(3, parseInt(e.target.value, 10) || 10);
+    socket.emit('quiz-game-config', { turnDurationSec: val });
+  });
+}
+
+if (qgSelectReboundMode) {
+  qgSelectReboundMode.addEventListener('change', (e) => {
+    socket.emit('quiz-game-config', { reboundMode: e.target.value });
+  });
+}
+
+if (qgCheckShowScoreboard) {
+  qgCheckShowScoreboard.addEventListener('change', (e) => {
+    socket.emit('quiz-game-config', { showScoreboardOnObs: !!e.target.checked });
+  });
+}
+
+if (btnQgJudgeCorrect) {
+  btnQgJudgeCorrect.addEventListener('click', () => {
+    socket.emit('quiz-game-award', {}, (res) => {
+      if (res && res.success) {
+        showToast(res.isChampion
+          ? `🏆 ¡${res.team.name} GANÓ LA PARTIDA CON ${res.team.score} PTS!`
+          : `✅ +${latestQuizGameAdminState?.pointsPerQuestion || 10} pts otorgados a ${res.team.name}`);
+      }
+    });
+  });
+}
+
+if (btnQgJudgeWrong) {
+  btnQgJudgeWrong.addEventListener('click', () => {
+    socket.emit('quiz-game-wrong', {}, () => {
+      showToast('⚡ Respuesta incorrecta: turno pasado al siguiente equipo (rebote 10s)');
+    });
+  });
+}
+
+if (btnQgTogglePause) {
+  btnQgTogglePause.addEventListener('click', () => {
+    socket.emit('quiz-game-toggle-pause', (res) => {
+      if (res && res.success) {
+        showToast(res.paused ? '⏸️ Cronómetro pausado' : '▶️ Cronómetro reanudado');
+      }
+    });
+  });
+}
+
+if (btnQgArmBuzzer) {
+  btnQgArmBuzzer.addEventListener('click', () => {
+    socket.emit('quiz-game-arm', { isRebound: false, keepLockouts: false }, () => {
+      showToast('🚨 ¡Botón de emergencia activado en todos los teléfonos!');
+    });
+  });
+}
+
+function syncQuizGameAdminUI(qg) {
+  if (!qg) return;
+  latestQuizGameAdminState = qg;
+  const enabled = !!qg.enabled;
+  const activeCount = Math.max(2, Math.min(4, qg.teamCount || 2));
+  const activeTeams = Array.isArray(qg.teams) ? qg.teams.slice(0, activeCount) : [];
+  const target = qg.targetScore || 100;
+  const ptsPerQ = qg.pointsPerQuestion || 10;
+  const maxP = qg.maxPlayersPerTeam || 4;
+
+  // Badge y botón principal ON/OFF
+  if (qgStatusBadge) {
+    if (enabled) {
+      qgStatusBadge.className = 'px-2 py-0.5 rounded bg-red-500 text-white text-[10px] font-mono font-extrabold uppercase animate-pulse shadow-[0_0_10px_rgba(239,68,68,0.6)]';
+      qgStatusBadge.textContent = 'ACTIVO EN VIVO';
+    } else {
+      qgStatusBadge.className = 'px-2 py-0.5 rounded bg-gray-800 text-gray-400 border border-gray-700 text-[10px] font-mono font-bold uppercase';
+      qgStatusBadge.textContent = 'DESACTIVADO';
+    }
+  }
+
+  if (btnQgToggleEnabled && textQgToggleEnabled) {
+    if (enabled) {
+      btnQgToggleEnabled.className = 'px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white font-chakra font-extrabold text-xs uppercase transition-all flex items-center gap-1.5 cursor-pointer shadow-[0_0_16px_rgba(239,68,68,0.4)]';
+      textQgToggleEnabled.textContent = 'DESACTIVAR JUEGO ACTIVO';
+    } else {
+      btnQgToggleEnabled.className = 'px-4 py-2 rounded-xl bg-cyber-green hover:bg-emerald-400 text-black font-chakra font-extrabold text-xs uppercase transition-all flex items-center gap-1.5 cursor-pointer shadow-[0_0_14px_rgba(0,255,102,0.3)]';
+      textQgToggleEnabled.textContent = 'ACTIVAR JUEGO POR EQUIPOS';
+    }
+  }
+
+  // Sincronizar inputs de configuración (sin sobreescribir si el usuario está escribiendo en ellos)
+  if (qgSelectTeamCount && document.activeElement !== qgSelectTeamCount) qgSelectTeamCount.value = String(activeCount);
+  if (qgInputPoints && document.activeElement !== qgInputPoints) qgInputPoints.value = String(ptsPerQ);
+  if (qgInputTarget && document.activeElement !== qgInputTarget) qgInputTarget.value = String(target);
+  if (qgInputSeconds && document.activeElement !== qgInputSeconds) qgInputSeconds.value = String(qg.turnDurationSec || 10);
+  if (qgSelectReboundMode && document.activeElement !== qgSelectReboundMode) qgSelectReboundMode.value = qg.reboundMode || 'auto_next';
+  if (qgCheckShowScoreboard) qgCheckShowScoreboard.checked = qg.showScoreboardOnObs !== false;
+
+  // Conteo total de jugadores conectados
+  const totalPlayers = activeTeams.reduce((acc, t) => acc + (Array.isArray(t.players) ? t.players.length : 0), 0);
+  if (qgConnectedPlayersCount) {
+    qgConnectedPlayersCount.textContent = `${totalPlayers} ${totalPlayers === 1 ? 'jugador unido' : 'jugadores unidos'}`;
+  }
+
+  // Consola en vivo del Juez
+  const activeTeam = activeTeams.find(t => t.id === qg.activeTurnTeamId);
+  const winnerTeam = activeTeams.find(t => t.id === qg.winnerTeamId);
+  const isAnswering = (qg.buzzerState === 'answering' || qg.buzzerState === 'paused') && !!activeTeam;
+
+  if (btnQgJudgeCorrect) btnQgJudgeCorrect.disabled = !isAnswering;
+  if (textQgJudgeCorrect) {
+    textQgJudgeCorrect.textContent = isAnswering
+      ? `CORRECTA (+${ptsPerQ} A ${activeTeam.name})`
+      : `CORRECTA (+${ptsPerQ} PTS)`;
+  }
+  if (btnQgJudgeWrong) btnQgJudgeWrong.disabled = !isAnswering;
+  if (btnQgTogglePause) btnQgTogglePause.disabled = !isAnswering;
+  if (textQgTogglePause) {
+    textQgTogglePause.textContent = qg.buzzerState === 'paused' ? 'Reanudar' : 'Pausar';
+  }
+
+  if (qgLiveBuzzerStatePill && qgLiveHeadline) {
+    if (winnerTeam) {
+      qgLiveBuzzerStatePill.className = 'px-2 py-0.5 rounded bg-amber-400 text-black text-[10px] font-mono font-extrabold uppercase';
+      qgLiveBuzzerStatePill.textContent = '🏆 CAMPEÓN';
+      qgLiveHeadline.textContent = `¡${winnerTeam.name} GANÓ LA PARTIDA (${winnerTeam.score}/${target} PTS)!`;
+    } else if (!enabled) {
+      qgLiveBuzzerStatePill.className = 'px-2 py-0.5 rounded bg-gray-800 text-gray-400 text-[10px] font-mono font-bold uppercase';
+      qgLiveBuzzerStatePill.textContent = 'DESACTIVADO';
+      qgLiveHeadline.textContent = 'Activa el Modo Juego por Equipos para habilitar el botón móvil';
+    } else if (isAnswering) {
+      qgLiveBuzzerStatePill.className = 'px-2 py-0.5 rounded bg-red-500 text-white text-[10px] font-mono font-extrabold uppercase animate-pulse';
+      qgLiveBuzzerStatePill.textContent = qg.buzzerState === 'paused' ? '⏸️ PAUSADO' : (qg.isReboundTurn ? '⚡ REBOTE (10s)' : '🚨 ¡PRESIONARON!');
+      qgLiveHeadline.textContent = `TURNO DE ${activeTeam.name} (${qg.buzzedByPlayer || ''})`;
+    } else if (qg.buzzerState === 'armed') {
+      qgLiveBuzzerStatePill.className = 'px-2 py-0.5 rounded bg-cyber-green text-black text-[10px] font-mono font-extrabold uppercase animate-pulse';
+      qgLiveBuzzerStatePill.textContent = '🔴 BOTÓN ACTIVO';
+      qgLiveHeadline.textContent = qg.isReboundTurn
+        ? 'Rebote abierto: esperando que otro equipo presione el botón...'
+        : 'Esperando que un jugador presione el botón de emergencia en su teléfono...';
+    } else if (qg.buzzerState === 'resolved') {
+      const rw = activeTeams.find(t => t.id === qg.roundWinnerTeamId);
+      qgLiveBuzzerStatePill.className = 'px-2 py-0.5 rounded bg-emerald-500/20 text-cyber-green border border-cyber-green/50 text-[10px] font-mono font-bold uppercase';
+      qgLiveBuzzerStatePill.textContent = '✅ RONDA RESUELTA';
+      qgLiveHeadline.textContent = rw ? `+${ptsPerQ} pts para ${rw.name} • Lanza la siguiente pregunta` : 'Lanza la siguiente pregunta';
+    } else if (qg.buzzerState === 'expired') {
+      qgLiveBuzzerStatePill.className = 'px-2 py-0.5 rounded bg-orange-500/20 text-orange-300 border border-orange-400/50 text-[10px] font-mono font-bold uppercase';
+      qgLiveBuzzerStatePill.textContent = '⏱️ TIEMPO AGOTADO';
+      qgLiveHeadline.textContent = 'Ningún equipo respondió a tiempo • Revela la respuesta o pasa a la siguiente';
+    } else {
+      qgLiveBuzzerStatePill.className = 'px-2 py-0.5 rounded bg-gray-800 text-gray-300 text-[10px] font-mono font-bold uppercase';
+      qgLiveBuzzerStatePill.textContent = 'EN ESPERA';
+      qgLiveHeadline.textContent = 'Lanza una pregunta a OBS para activar el botón de emergencia automáticamente';
+    }
+  }
+
+  // Renderizar tarjetas de los 2 a 4 equipos activos (evitando romper si el usuario edita un nombre)
+  if (qgTeamsGrid) {
+    const activeFocusedInput = document.activeElement && document.activeElement.classList.contains('qg-team-name-input')
+      ? document.activeElement.getAttribute('data-team-id')
+      : null;
+
+    if (!activeFocusedInput) {
+      const lockedSet = new Set(qg.lockedOutTeamIds || []);
+      qgTeamsGrid.innerHTML = '';
+
+      activeTeams.forEach((team) => {
+        const players = Array.isArray(team.players) ? team.players : [];
+        const isTurn = isAnswering && qg.activeTurnTeamId === team.id;
+        const isLocked = lockedSet.has(team.id);
+        const pct = Math.min(100, Math.round(((team.score || 0) / target) * 100));
+
+        const card = document.createElement('div');
+        card.className = `rounded-xl p-3 border-2 transition-all flex flex-col gap-2.5 bg-cyber-black/80 ${
+          isTurn ? 'shadow-[0_0_22px_rgba(239,68,68,0.45)] scale-[1.01]' : ''
+        } ${isLocked ? 'opacity-60' : ''}`;
+        card.style.borderColor = isTurn ? team.color : `${team.color}66`;
+
+        const playersHtml = players.length > 0
+          ? players.map(p => `
+              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/10 border border-white/15 text-[10px] font-chakra font-bold text-white">
+                <span class="w-1.5 h-1.5 rounded-full ${p.connected === false ? 'bg-gray-500' : 'bg-cyber-green'}"></span>
+                <span>${escapeModsHtml(p.name)}</span>
+                <button type="button" class="btn-qg-kick text-gray-400 hover:text-red-400 ml-0.5 cursor-pointer" data-team-id="${team.id}" data-player-id="${escapeModsHtml(p.id)}" title="Retirar jugador">✕</button>
+              </span>
+            `).join('')
+          : `<span class="text-[10px] text-gray-500 font-mono">Sin jugadores (0/${maxP})</span>`;
+
+        card.innerHTML = `
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 min-w-0 flex-1">
+              <span class="w-3 h-3 rounded-full shrink-0" style="background:${team.color}; box-shadow:0 0 8px ${team.color};"></span>
+              <input type="text" data-team-id="${team.id}" value="${escapeModsHtml(team.name)}" maxlength="32" class="qg-team-name-input w-full bg-transparent border-b border-transparent focus:border-white/50 text-xs font-chakra font-extrabold uppercase text-white focus:outline-none">
+            </div>
+            <span class="font-chakra font-extrabold text-lg leading-none shrink-0" style="color:${team.color};">${team.score || 0}<span class="text-[10px] text-gray-400">/${target}</span></span>
+          </div>
+
+          <div class="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+            <div class="h-full rounded-full transition-all duration-300" style="width:${pct}%; background:${team.color};"></div>
+          </div>
+
+          <div class="flex flex-wrap gap-1 min-h-[22px]">
+            ${playersHtml}
+          </div>
+
+          <div class="flex items-center justify-between gap-1 pt-1.5 border-t border-white/10">
+            <div class="flex items-center gap-1">
+              <button type="button" class="btn-qg-score-delta px-2 py-1 rounded bg-cyber-card border border-cyber-border hover:border-red-400 text-red-300 text-[10px] font-mono font-bold cursor-pointer" data-team-id="${team.id}" data-delta="-${ptsPerQ}">-${ptsPerQ}</button>
+              <button type="button" class="btn-qg-score-delta px-2 py-1 rounded bg-cyber-card border border-cyber-border hover:border-cyber-green text-cyber-green text-[10px] font-mono font-bold cursor-pointer" data-team-id="${team.id}" data-delta="${ptsPerQ}">+${ptsPerQ}</button>
+            </div>
+            <button type="button" class="btn-qg-manual-turn px-2 py-1 rounded bg-white/10 hover:bg-amber-400 hover:text-black text-gray-200 text-[10px] font-chakra font-bold uppercase cursor-pointer" data-team-id="${team.id}" title="Dar 10 segundos manualmente a este equipo">
+              🚨 Turno 10s
+            </button>
+          </div>
+        `;
+
+        // Guardar nombre editado
+        const nameInput = card.querySelector('.qg-team-name-input');
+        if (nameInput) {
+          const commitName = () => {
+            const val = nameInput.value.trim();
+            if (val && val !== team.name) {
+              socket.emit('quiz-game-config', { teams: [{ id: team.id, name: val }] });
+            }
+          };
+          nameInput.addEventListener('blur', commitName);
+          nameInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+              nameInput.blur();
+            }
+          });
+        }
+
+        // Botones +10 / -10
+        card.querySelectorAll('.btn-qg-score-delta').forEach((b) => {
+          b.addEventListener('click', () => {
+            const delta = parseInt(b.getAttribute('data-delta'), 10) || 0;
+            socket.emit('quiz-game-adjust-score', { teamId: team.id, delta });
+          });
+        });
+
+        // Turno manual
+        const btnTurn = card.querySelector('.btn-qg-manual-turn');
+        if (btnTurn) {
+          btnTurn.addEventListener('click', () => {
+            socket.emit('quiz-game-manual-buzz', { teamId: team.id });
+          });
+        }
+
+        // Kick jugador
+        card.querySelectorAll('.btn-qg-kick').forEach((b) => {
+          b.addEventListener('click', () => {
+            const pid = b.getAttribute('data-player-id');
+            socket.emit('quiz-game-kick-player', { teamId: team.id, playerId: pid });
+          });
+        });
+
+        qgTeamsGrid.appendChild(card);
+      });
+    }
+  }
+}
+
+// Notificación instantánea al Admin cuando un equipo presiona el botón de emergencia
+socket.on('quiz-buzzer-event', (evt) => {
+  if (!evt) return;
+  if (evt.type === 'buzz') {
+    showToast(`🚨 ¡${evt.teamName} presionó el botón! (${evt.playerName}) — ${evt.durationSec || 10}s`);
+  } else if (evt.type === 'rebound') {
+    showToast(`⚡ ¡REBOTE! Turno de ${evt.durationSec || 10}s para ${evt.teamName}`);
+  } else if (evt.type === 'all_expired') {
+    showToast('⏱️ Tiempo agotado: ningún equipo respondió a tiempo');
+  } else if (evt.type === 'winner') {
+    showToast(`🏆 ¡${evt.teamName} LLEGÓ A ${evt.newScore} PTS Y GANÓ EL JUEGO!`);
+  }
+});
+
+// Loop de reloj de 10 segundos en el Panel Admin
+function tickAdminQuizGameTimer() {
+  const qg = latestQuizGameAdminState;
+  if (qg && qgLiveTimerDigits && qgLiveTimerBox) {
+    if (qg.buzzerState === 'answering' && qg.turnEndsAt) {
+      const remMs = Math.max(0, qg.turnEndsAt - Date.now());
+      qgLiveTimerDigits.textContent = (remMs / 1000).toFixed(1);
+      if (remMs <= 3200) {
+        qgLiveTimerBox.className = 'w-16 h-14 rounded-xl bg-red-950/90 border-2 border-red-500 flex flex-col items-center justify-center shrink-0 animate-pulse';
+        qgLiveTimerDigits.className = 'font-chakra font-extrabold text-xl text-red-400 leading-none';
+      } else {
+        qgLiveTimerBox.className = 'w-16 h-14 rounded-xl bg-amber-950/60 border-2 border-amber-400 flex flex-col items-center justify-center shrink-0';
+        qgLiveTimerDigits.className = 'font-chakra font-extrabold text-xl text-amber-300 leading-none';
+      }
+    } else if (qg.buzzerState === 'paused' && typeof qg.pausedRemainingMs === 'number') {
+      qgLiveTimerDigits.textContent = (qg.pausedRemainingMs / 1000).toFixed(1);
+      qgLiveTimerBox.className = 'w-16 h-14 rounded-xl bg-sky-950/60 border-2 border-sky-400 flex flex-col items-center justify-center shrink-0';
+      qgLiveTimerDigits.className = 'font-chakra font-extrabold text-xl text-sky-300 leading-none';
+    } else {
+      qgLiveTimerDigits.textContent = '--';
+      qgLiveTimerBox.className = 'w-16 h-14 rounded-xl bg-cyber-dark border-2 border-gray-700 flex flex-col items-center justify-center shrink-0';
+      qgLiveTimerDigits.className = 'font-chakra font-extrabold text-xl text-gray-400 leading-none';
+    }
+  }
+  requestAnimationFrame(tickAdminQuizGameTimer);
+}
+requestAnimationFrame(tickAdminQuizGameTimer);
 
 // ============================================================
 // SISTEMA DE MÚSICA, PLAYLISTS Y NOTIFICACIONES EN EL STREAM
@@ -5710,18 +6289,35 @@ const musicHudStreamStatusText = document.getElementById('music-hud-stream-statu
 const textMusicTriggerHud = document.getElementById('text-music-trigger-hud');
 const textMusicHideHud = document.getElementById('text-music-hide-hud');
 
-// Elementos del Convertidor YouTube a MP3
+// Elementos del Convertidor YouTube a MP3 (Video Individual y Playlist Completa)
 const inputMusicYoutubeUrl = document.getElementById('input-music-youtube-url');
 const btnMusicYoutubePaste = document.getElementById('btn-music-youtube-paste');
+const musicYoutubePreviewLoading = document.getElementById('music-youtube-preview-loading');
 const musicYoutubePreviewCard = document.getElementById('music-youtube-preview-card');
 const musicYoutubePreviewThumb = document.getElementById('music-youtube-preview-thumb');
 const musicYoutubePreviewTitle = document.getElementById('music-youtube-preview-title');
 const musicYoutubePreviewArtist = document.getElementById('music-youtube-preview-artist');
+const musicYoutubePlaylistCard = document.getElementById('music-youtube-playlist-card');
+const musicYoutubePlaylistThumb = document.getElementById('music-youtube-playlist-thumb');
+const musicYoutubePlaylistTitle = document.getElementById('music-youtube-playlist-title');
+const musicYoutubePlaylistChannel = document.getElementById('music-youtube-playlist-channel');
+const musicYoutubePlaylistCountBadge = document.getElementById('music-youtube-playlist-count-badge');
+const checkYoutubeCreateNewPlaylist = document.getElementById('check-youtube-create-new-playlist');
+const inputYoutubeNewPlaylistName = document.getElementById('input-youtube-new-playlist-name');
+const musicYoutubePlaylistSelectedCount = document.getElementById('music-youtube-playlist-selected-count');
+const btnYoutubePlSelectAll = document.getElementById('btn-youtube-pl-select-all');
+const btnYoutubePlSelectNone = document.getElementById('btn-youtube-pl-select-none');
+const musicYoutubePlaylistItems = document.getElementById('music-youtube-playlist-items');
+const musicYoutubeSingleFields = document.getElementById('music-youtube-single-fields');
+const musicYoutubeTargetPlaylistRow = document.getElementById('music-youtube-target-playlist-row');
 const inputMusicYoutubeTitle = document.getElementById('input-music-youtube-title');
 const inputMusicYoutubeArtist = document.getElementById('input-music-youtube-artist');
 const selectYoutubeTargetPlaylist = document.getElementById('select-youtube-target-playlist');
 const musicYoutubeStatusBox = document.getElementById('music-youtube-status-box');
 const musicYoutubeStatusText = document.getElementById('music-youtube-status-text');
+const musicYoutubeStatusCounter = document.getElementById('music-youtube-status-counter');
+const btnCancelYoutubeBatch = document.getElementById('btn-cancel-youtube-batch');
+const musicYoutubeProgressBar = document.getElementById('music-youtube-progress-bar');
 const btnSubmitMusicYoutube = document.getElementById('btn-submit-music-youtube');
 const textSubmitMusicYoutube = document.getElementById('text-submit-music-youtube');
 
@@ -6278,29 +6874,273 @@ if (btnSubmitMusicUpload) {
 }
 
 // ============================================================
-// CONVERTIDOR DE YOUTUBE A MP3 (DESCARGA Y AGREGA DIRECTO A PLAYLIST)
+// CONVERTIDOR DE YOUTUBE A MP3 (VIDEO INDIVIDUAL O PLAYLIST COMPLETA)
 // ============================================================
 let youtubePreviewDebounceTimer = null;
 let lastPreviewedYoutubeUrl = '';
+let detectedYoutubePlaylist = null;
+let isYoutubeBatchDownloading = false;
+let youtubeBatchCancelled = false;
+
+function formatTrackDurationMini(sec) {
+  const s = Math.max(0, Math.round(Number(sec) || 0));
+  if (!s) return '';
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const rem = s % 60;
+  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+  return `${m}:${String(rem).padStart(2, '0')}`;
+}
+
+function setYoutubePreviewLoadingVisible(visible) {
+  if (!musicYoutubePreviewLoading) return;
+  musicYoutubePreviewLoading.classList.toggle('hidden', !visible);
+  musicYoutubePreviewLoading.classList.toggle('flex', visible);
+}
+
+function setYoutubeSinglePreviewVisible(visible) {
+  if (!musicYoutubePreviewCard) return;
+  musicYoutubePreviewCard.classList.toggle('hidden', !visible);
+  musicYoutubePreviewCard.classList.toggle('flex', visible);
+}
+
+function syncYoutubePlaylistTargetUi() {
+  const isPlaylistMode = Boolean(detectedYoutubePlaylist && Array.isArray(detectedYoutubePlaylist.items) && detectedYoutubePlaylist.items.length > 0);
+  const createNew = Boolean(isPlaylistMode && checkYoutubeCreateNewPlaylist && checkYoutubeCreateNewPlaylist.checked);
+
+  if (musicYoutubeSingleFields) {
+    musicYoutubeSingleFields.classList.toggle('hidden', isPlaylistMode);
+  }
+  if (inputYoutubeNewPlaylistName) {
+    inputYoutubeNewPlaylistName.classList.toggle('hidden', !createNew);
+  }
+  if (musicYoutubeTargetPlaylistRow) {
+    musicYoutubeTargetPlaylistRow.classList.toggle('opacity-45', createNew);
+    musicYoutubeTargetPlaylistRow.classList.toggle('pointer-events-none', createNew);
+  }
+}
+
+function updateYoutubePlaylistSelectionSummary() {
+  if (!detectedYoutubePlaylist || !Array.isArray(detectedYoutubePlaylist.items)) {
+    if (textSubmitMusicYoutube && !isYoutubeBatchDownloading) {
+      textSubmitMusicYoutube.textContent = 'DESCARGAR MP3 DE YOUTUBE Y AGREGAR A PLAYLIST';
+    }
+    return;
+  }
+
+  const total = detectedYoutubePlaylist.items.length;
+  const selectedCount = detectedYoutubePlaylist.items.filter(it => it.selected !== false).length;
+
+  if (musicYoutubePlaylistSelectedCount) {
+    musicYoutubePlaylistSelectedCount.textContent = `${selectedCount} de ${total} tema${total === 1 ? '' : 's'} seleccionado${selectedCount === 1 ? '' : 's'}`;
+  }
+  if (textSubmitMusicYoutube && !isYoutubeBatchDownloading) {
+    textSubmitMusicYoutube.textContent = selectedCount > 0
+      ? `DESCARGAR PLAYLIST COMPLETA (${selectedCount} ${selectedCount === 1 ? 'TEMA' : 'TEMAS'})`
+      : 'SELECCIONA AL MENOS 1 TEMA PARA DESCARGAR';
+  }
+}
+
+function setYoutubePlaylistRowStatus(videoId, state, label, titleHint = '') {
+  if (!musicYoutubePlaylistItems) return;
+  const badge = musicYoutubePlaylistItems.querySelector(`[data-yt-status="${videoId}"]`);
+  const row = musicYoutubePlaylistItems.querySelector(`[data-yt-row="${videoId}"]`);
+  if (!badge) return;
+
+  badge.textContent = label;
+  badge.title = titleHint || label;
+
+  if (state === 'downloading') {
+    badge.className = 'px-1.5 py-0.5 rounded bg-amber-500/25 border border-amber-400/60 text-amber-300 text-[9px] font-mono font-bold uppercase shrink-0 animate-pulse';
+    if (row) {
+      row.classList.add('border-amber-400/70', 'bg-amber-500/10');
+      row.classList.remove('border-cyber-border/70');
+      row.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  } else if (state === 'done') {
+    badge.className = 'px-1.5 py-0.5 rounded bg-cyber-green/20 border border-cyber-green/50 text-cyber-green text-[9px] font-mono font-bold uppercase shrink-0';
+    if (row) {
+      row.classList.remove('border-amber-400/70', 'bg-amber-500/10');
+      row.classList.add('border-cyber-green/40', 'bg-cyber-green/5');
+    }
+  } else if (state === 'reused') {
+    badge.className = 'px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/50 text-cyan-300 text-[9px] font-mono font-bold uppercase shrink-0';
+    if (row) {
+      row.classList.remove('border-amber-400/70', 'bg-amber-500/10');
+      row.classList.add('border-cyan-400/40', 'bg-cyan-500/5');
+    }
+  } else if (state === 'error') {
+    badge.className = 'px-1.5 py-0.5 rounded bg-red-500/20 border border-red-500/50 text-red-300 text-[9px] font-mono font-bold uppercase shrink-0';
+    if (row) {
+      row.classList.remove('border-amber-400/70', 'bg-amber-500/10');
+      row.classList.add('border-red-500/40', 'bg-red-500/5');
+    }
+  } else {
+    badge.className = 'px-1.5 py-0.5 rounded bg-white/5 border border-cyber-border text-gray-400 text-[9px] font-mono font-bold uppercase shrink-0';
+  }
+}
+
+function renderYoutubePlaylistPreview(plInfo) {
+  detectedYoutubePlaylist = {
+    ...plInfo,
+    items: (plInfo.items || []).map(item => ({ ...item, selected: true }))
+  };
+
+  setYoutubeSinglePreviewVisible(false);
+  if (musicYoutubePlaylistCard) musicYoutubePlaylistCard.classList.remove('hidden');
+
+  if (musicYoutubePlaylistThumb) {
+    musicYoutubePlaylistThumb.src = plInfo.thumbnailUrl || DEFAULT_MUSIC_COVER;
+    musicYoutubePlaylistThumb.onerror = () => { musicYoutubePlaylistThumb.src = DEFAULT_MUSIC_COVER; };
+  }
+  if (musicYoutubePlaylistTitle) {
+    musicYoutubePlaylistTitle.textContent = plInfo.playlistTitle || 'Playlist de YouTube';
+  }
+  if (musicYoutubePlaylistChannel) {
+    musicYoutubePlaylistChannel.textContent = plInfo.channelTitle ? `Canal: ${plInfo.channelTitle}` : 'Playlist pública de YouTube';
+  }
+  if (musicYoutubePlaylistCountBadge) {
+    musicYoutubePlaylistCountBadge.textContent = `${detectedYoutubePlaylist.items.length} TEMAS`;
+  }
+  if (inputYoutubeNewPlaylistName) {
+    inputYoutubeNewPlaylistName.value = plInfo.playlistTitle || 'Playlist YouTube';
+  }
+
+  if (musicYoutubePlaylistItems) {
+    musicYoutubePlaylistItems.innerHTML = '';
+    detectedYoutubePlaylist.items.forEach((item, idx) => {
+      const row = document.createElement('label');
+      row.setAttribute('data-yt-row', item.videoId);
+      row.className = 'flex items-center gap-2 p-2 rounded-lg bg-cyber-dark/80 border border-cyber-border/70 hover:border-cyber-green/50 transition-colors cursor-pointer';
+
+      const durLabel = formatTrackDurationMini(item.duration);
+      const initialBadgeText = item.alreadyInLibrary ? 'EN BIBLIOTECA' : 'PENDIENTE';
+      const initialBadgeClass = item.alreadyInLibrary
+        ? 'px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-400/40 text-cyan-300 text-[9px] font-mono font-bold uppercase shrink-0'
+        : 'px-1.5 py-0.5 rounded bg-white/5 border border-cyber-border text-gray-400 text-[9px] font-mono font-bold uppercase shrink-0';
+
+      row.innerHTML = `
+        <input type="checkbox" class="yt-pl-item-check accent-[#00ff66] w-3.5 h-3.5 shrink-0 cursor-pointer" data-yt-vid="${item.videoId}" checked>
+        <span class="text-[10px] font-mono text-gray-500 w-5 text-right shrink-0">${idx + 1}.</span>
+        <img src="${item.thumbnailUrl || DEFAULT_MUSIC_COVER}" alt="" class="w-8 h-8 rounded object-cover border border-cyber-border shrink-0 bg-black" onerror="this.src='${DEFAULT_MUSIC_COVER}'">
+        <div class="min-w-0 flex-1">
+          <p class="yt-pl-title text-xs font-rajdhani font-bold text-white truncate"></p>
+          <p class="yt-pl-artist text-[10px] font-mono text-gray-400 truncate"></p>
+        </div>
+        ${durLabel ? `<span class="text-[10px] font-mono text-gray-400 shrink-0">${durLabel}</span>` : ''}
+        <span data-yt-status="${item.videoId}" class="${initialBadgeClass}">${initialBadgeText}</span>
+      `;
+
+      const titleEl = row.querySelector('.yt-pl-title');
+      const artistEl = row.querySelector('.yt-pl-artist');
+      if (titleEl) titleEl.textContent = item.title || 'Canción de YouTube';
+      if (artistEl) artistEl.textContent = item.artist || 'YouTube Music';
+
+      const chk = row.querySelector('.yt-pl-item-check');
+      if (chk) {
+        chk.addEventListener('change', () => {
+          item.selected = chk.checked;
+          updateYoutubePlaylistSelectionSummary();
+        });
+      }
+
+      musicYoutubePlaylistItems.appendChild(row);
+    });
+  }
+
+  syncYoutubePlaylistTargetUi();
+  updateYoutubePlaylistSelectionSummary();
+}
+
+function clearYoutubePlaylistPreview() {
+  detectedYoutubePlaylist = null;
+  if (musicYoutubePlaylistCard) musicYoutubePlaylistCard.classList.add('hidden');
+  if (musicYoutubePlaylistItems) musicYoutubePlaylistItems.innerHTML = '';
+  syncYoutubePlaylistTargetUi();
+  updateYoutubePlaylistSelectionSummary();
+}
+
+if (checkYoutubeCreateNewPlaylist) {
+  checkYoutubeCreateNewPlaylist.addEventListener('change', syncYoutubePlaylistTargetUi);
+}
+
+if (btnYoutubePlSelectAll) {
+  btnYoutubePlSelectAll.addEventListener('click', () => {
+    if (!detectedYoutubePlaylist || isYoutubeBatchDownloading) return;
+    detectedYoutubePlaylist.items.forEach(item => { item.selected = true; });
+    if (musicYoutubePlaylistItems) {
+      musicYoutubePlaylistItems.querySelectorAll('.yt-pl-item-check').forEach(cb => { cb.checked = true; });
+    }
+    updateYoutubePlaylistSelectionSummary();
+  });
+}
+
+if (btnYoutubePlSelectNone) {
+  btnYoutubePlSelectNone.addEventListener('click', () => {
+    if (!detectedYoutubePlaylist || isYoutubeBatchDownloading) return;
+    detectedYoutubePlaylist.items.forEach(item => { item.selected = false; });
+    if (musicYoutubePlaylistItems) {
+      musicYoutubePlaylistItems.querySelectorAll('.yt-pl-item-check').forEach(cb => { cb.checked = false; });
+    }
+    updateYoutubePlaylistSelectionSummary();
+  });
+}
+
+if (btnCancelYoutubeBatch) {
+  btnCancelYoutubeBatch.addEventListener('click', () => {
+    if (!isYoutubeBatchDownloading) return;
+    youtubeBatchCancelled = true;
+    btnCancelYoutubeBatch.disabled = true;
+    btnCancelYoutubeBatch.textContent = 'Cancelando...';
+    showToast('⏹️ Cancelando descarga al terminar el tema actual...', 'error');
+  });
+}
 
 async function fetchAndRenderYouTubePreview(rawUrl) {
   const url = String(rawUrl || '').trim();
   if (!url || (!url.includes('youtube.com') && !url.includes('youtu.be') && !/^[a-zA-Z0-9_-]{11}$/.test(url))) {
-    if (musicYoutubePreviewCard) musicYoutubePreviewCard.classList.add('hidden');
+    setYoutubePreviewLoadingVisible(false);
+    setYoutubeSinglePreviewVisible(false);
+    clearYoutubePlaylistPreview();
     lastPreviewedYoutubeUrl = '';
-    return;
+    return null;
   }
-  if (url === lastPreviewedYoutubeUrl) return;
+  if (url === lastPreviewedYoutubeUrl) {
+    return detectedYoutubePlaylist || null;
+  }
   lastPreviewedYoutubeUrl = url;
+
+  setYoutubePreviewLoadingVisible(true);
+  setYoutubeSinglePreviewVisible(false);
+  if (musicYoutubePlaylistCard) musicYoutubePlaylistCard.classList.add('hidden');
 
   try {
     const res = await fetch(`/api/music/youtube-info?url=${encodeURIComponent(url)}`);
     if (!res.ok) {
-      if (musicYoutubePreviewCard) musicYoutubePreviewCard.classList.add('hidden');
-      return;
+      let errMsg = '';
+      try {
+        const errData = await res.json();
+        errMsg = errData && errData.error ? errData.error : '';
+      } catch (e) {}
+      setYoutubePreviewLoadingVisible(false);
+      setYoutubeSinglePreviewVisible(false);
+      clearYoutubePlaylistPreview();
+      if (errMsg && url.includes('list=')) {
+        showToast(`⚠️ ${errMsg}`, 'error');
+      }
+      return null;
     }
     const info = await res.json();
-    if (!info || !info.success) return;
+    setYoutubePreviewLoadingVisible(false);
+    if (!info || !info.success) return null;
+
+    if (info.isPlaylist && Array.isArray(info.items) && info.items.length > 0) {
+      renderYoutubePlaylistPreview(info);
+      showToast(`📋 Playlist detectada: "${info.playlistTitle}" (${info.items.length} temas)`);
+      return detectedYoutubePlaylist;
+    }
+
+    clearYoutubePlaylistPreview();
 
     if (musicYoutubePreviewThumb) {
       musicYoutubePreviewThumb.src = info.thumbnailUrl || DEFAULT_MUSIC_COVER;
@@ -6318,23 +7158,69 @@ async function fetchAndRenderYouTubePreview(rawUrl) {
     if (inputMusicYoutubeArtist && !inputMusicYoutubeArtist.value.trim()) {
       inputMusicYoutubeArtist.placeholder = info.artist || 'Se autodetecta de YouTube...';
     }
-    if (musicYoutubePreviewCard) {
-      musicYoutubePreviewCard.classList.remove('hidden');
-    }
+    setYoutubeSinglePreviewVisible(true);
+    return info;
   } catch (e) {
-    if (musicYoutubePreviewCard) musicYoutubePreviewCard.classList.add('hidden');
+    setYoutubePreviewLoadingVisible(false);
+    setYoutubeSinglePreviewVisible(false);
+    clearYoutubePlaylistPreview();
+    return null;
   }
+}
+
+function probeUploadedTrackDurationSilently(track) {
+  if (!track || !track.id || !track.url || track.duration) return;
+  try {
+    const probeAudio = new Audio();
+    probeAudio.preload = 'metadata';
+    probeAudio.muted = true;
+    probeAudio.volume = 0;
+    probeAudio.onloadedmetadata = () => {
+      if (Number.isFinite(probeAudio.duration) && probeAudio.duration > 0) {
+        socket.emit('music-update-track', {
+          id: track.id,
+          duration: Math.round(probeAudio.duration)
+        });
+      }
+    };
+    probeAudio.src = track.url;
+  } catch (e) {}
+}
+
+function createPlaylistAsync(name) {
+  return new Promise((resolve) => {
+    const cleanName = String(name || '').trim() || 'Playlist YouTube';
+    let done = false;
+    const timer = setTimeout(() => {
+      if (!done) {
+        done = true;
+        resolve(null);
+      }
+    }, 5000);
+    socket.emit('music-create-playlist', { name: cleanName }, (res) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      if (res && res.success && res.playlist && res.playlist.id) {
+        resolve(res.playlist);
+      } else {
+        resolve(null);
+      }
+    });
+  });
 }
 
 if (inputMusicYoutubeUrl) {
   inputMusicYoutubeUrl.addEventListener('input', () => {
+    if (isYoutubeBatchDownloading) return;
     if (youtubePreviewDebounceTimer) clearTimeout(youtubePreviewDebounceTimer);
     youtubePreviewDebounceTimer = setTimeout(() => {
       fetchAndRenderYouTubePreview(inputMusicYoutubeUrl.value);
-    }, 300);
+    }, 320);
   });
 
   inputMusicYoutubeUrl.addEventListener('paste', () => {
+    if (isYoutubeBatchDownloading) return;
     setTimeout(() => {
       fetchAndRenderYouTubePreview(inputMusicYoutubeUrl.value);
     }, 60);
@@ -6352,10 +7238,12 @@ if (inputMusicYoutubeUrl) {
 
 if (btnMusicYoutubePaste && inputMusicYoutubeUrl) {
   btnMusicYoutubePaste.addEventListener('click', async () => {
+    if (isYoutubeBatchDownloading) return;
     try {
       const clipText = await navigator.clipboard.readText();
       if (clipText && clipText.trim()) {
         inputMusicYoutubeUrl.value = clipText.trim();
+        lastPreviewedYoutubeUrl = '';
         fetchAndRenderYouTubePreview(clipText.trim());
         showToast('📋 Link de YouTube pegado');
       } else {
@@ -6370,13 +7258,167 @@ if (btnMusicYoutubePaste && inputMusicYoutubeUrl) {
 
 if (btnSubmitMusicYoutube) {
   btnSubmitMusicYoutube.addEventListener('click', async () => {
+    if (isYoutubeBatchDownloading) return;
+
     const youtubeUrl = inputMusicYoutubeUrl ? inputMusicYoutubeUrl.value.trim() : '';
     if (!youtubeUrl) {
-      showToast('⚠️ Pega un link de YouTube primero', 'error');
+      showToast('⚠️ Pega un link de video o playlist de YouTube primero', 'error');
       if (inputMusicYoutubeUrl) inputMusicYoutubeUrl.focus();
       return;
     }
 
+    // Si pegó un link de playlist y apretó el botón antes de que terminara el preview, cargar la lista primero
+    if (youtubeUrl.includes('list=') && (!detectedYoutubePlaylist || youtubeUrl !== lastPreviewedYoutubeUrl)) {
+      await fetchAndRenderYouTubePreview(youtubeUrl);
+    }
+
+    // ========================================================
+    // MODO PLAYLIST COMPLETA: descargar todos los temas seleccionados
+    // ========================================================
+    if (detectedYoutubePlaylist && Array.isArray(detectedYoutubePlaylist.items) && detectedYoutubePlaylist.items.length > 0) {
+      const selectedItems = detectedYoutubePlaylist.items.filter(it => it.selected !== false);
+      if (selectedItems.length === 0) {
+        showToast('⚠️ Selecciona al menos 1 tema de la playlist para descargar', 'error');
+        return;
+      }
+
+      isYoutubeBatchDownloading = true;
+      youtubeBatchCancelled = false;
+
+      btnSubmitMusicYoutube.disabled = true;
+      btnSubmitMusicYoutube.classList.add('opacity-60', 'pointer-events-none');
+      if (inputMusicYoutubeUrl) inputMusicYoutubeUrl.disabled = true;
+      if (musicYoutubePlaylistItems) {
+        musicYoutubePlaylistItems.querySelectorAll('.yt-pl-item-check').forEach(cb => { cb.disabled = true; });
+      }
+      if (musicYoutubeStatusBox) musicYoutubeStatusBox.classList.remove('hidden');
+      if (btnCancelYoutubeBatch) {
+        btnCancelYoutubeBatch.classList.remove('hidden');
+        btnCancelYoutubeBatch.disabled = false;
+        btnCancelYoutubeBatch.textContent = 'Cancelar';
+      }
+      if (musicYoutubeProgressBar) {
+        musicYoutubeProgressBar.classList.remove('animate-pulse');
+        musicYoutubeProgressBar.style.width = '4%';
+      }
+
+      let targetPlaylistId = (selectYoutubeTargetPlaylist && selectYoutubeTargetPlaylist.value)
+        || (selectActivePlaylist && selectActivePlaylist.value)
+        || 'playlist-default';
+
+      try {
+        // Si marcó "Crear nueva playlist con este nombre", crearla primero
+        if (checkYoutubeCreateNewPlaylist && checkYoutubeCreateNewPlaylist.checked) {
+          const desiredName = (inputYoutubeNewPlaylistName && inputYoutubeNewPlaylistName.value.trim())
+            || detectedYoutubePlaylist.playlistTitle
+            || 'Playlist YouTube';
+          if (musicYoutubeStatusText) {
+            musicYoutubeStatusText.textContent = `📁 Creando playlist "${desiredName}"...`;
+          }
+          const createdPl = await createPlaylistAsync(desiredName);
+          if (createdPl && createdPl.id) {
+            targetPlaylistId = createdPl.id;
+            showToast(`📁 Playlist "${createdPl.name}" creada. Iniciando descargas...`);
+          }
+        }
+
+        let downloadedCount = 0;
+        let reusedCount = 0;
+        let failedCount = 0;
+        const total = selectedItems.length;
+
+        for (let i = 0; i < total; i++) {
+          if (youtubeBatchCancelled) break;
+
+          const item = selectedItems[i];
+          const stepNum = i + 1;
+          const pct = Math.max(5, Math.round((i / total) * 100));
+
+          setYoutubePlaylistRowStatus(item.videoId, 'downloading', '⏳ DESCARGANDO...');
+          if (textSubmitMusicYoutube) {
+            textSubmitMusicYoutube.textContent = `DESCARGANDO ${stepNum} DE ${total}...`;
+          }
+          if (musicYoutubeStatusText) {
+            musicYoutubeStatusText.textContent = `⏳ [${stepNum}/${total}] ${item.title}`;
+          }
+          if (musicYoutubeStatusCounter) {
+            musicYoutubeStatusCounter.textContent = `${stepNum}/${total}`;
+          }
+          if (musicYoutubeProgressBar) {
+            musicYoutubeProgressBar.style.width = `${pct}%`;
+          }
+
+          try {
+            const res = await fetch('/api/music/youtube', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                youtubeUrl: `https://www.youtube.com/watch?v=${item.videoId}`,
+                playlistId: targetPlaylistId,
+                customTitle: item.title || '',
+                customArtist: item.artist || '',
+                reuseExisting: true
+              })
+            });
+            const data = await res.json();
+            if (!res.ok || !data.success) {
+              throw new Error(data.error || 'Error al descargar');
+            }
+
+            if (data.reused) {
+              reusedCount++;
+              setYoutubePlaylistRowStatus(item.videoId, 'reused', '⚡ ENLAZADO');
+            } else {
+              downloadedCount++;
+              setYoutubePlaylistRowStatus(item.videoId, 'done', '✅ LISTO');
+              probeUploadedTrackDurationSilently(data.track);
+            }
+          } catch (trackErr) {
+            failedCount++;
+            console.warn(`[YouTube Playlist] Error en "${item.title}":`, trackErr.message);
+            setYoutubePlaylistRowStatus(item.videoId, 'error', '❌ ERROR', trackErr.message);
+          }
+
+          if (musicYoutubeProgressBar) {
+            musicYoutubeProgressBar.style.width = `${Math.round(((i + 1) / total) * 100)}%`;
+          }
+        }
+
+        const okTotal = downloadedCount + reusedCount;
+        if (youtubeBatchCancelled) {
+          showToast(`⏹️ Descarga detenida: ${okTotal} de ${total} temas agregados`, 'error');
+        } else if (failedCount === 0) {
+          showToast(`✅ ¡Playlist completa! ${okTotal} temas agregados correctamente`);
+        } else {
+          showToast(`✅ Playlist procesada: ${okTotal} agregados, ${failedCount} con error`, okTotal > 0 ? 'success' : 'error');
+        }
+      } catch (err) {
+        console.error('Error importando playlist de YouTube:', err);
+        showToast(`❌ ${err.message || 'Error importando playlist de YouTube'}`, 'error');
+      } finally {
+        isYoutubeBatchDownloading = false;
+        youtubeBatchCancelled = false;
+        btnSubmitMusicYoutube.disabled = false;
+        btnSubmitMusicYoutube.classList.remove('opacity-60', 'pointer-events-none');
+        if (inputMusicYoutubeUrl) inputMusicYoutubeUrl.disabled = false;
+        if (musicYoutubePlaylistItems) {
+          musicYoutubePlaylistItems.querySelectorAll('.yt-pl-item-check').forEach(cb => { cb.disabled = false; });
+        }
+        if (btnCancelYoutubeBatch) btnCancelYoutubeBatch.classList.add('hidden');
+        if (musicYoutubeStatusCounter) musicYoutubeStatusCounter.textContent = '';
+        if (musicYoutubeStatusBox) musicYoutubeStatusBox.classList.add('hidden');
+        if (musicYoutubeProgressBar) {
+          musicYoutubeProgressBar.style.width = '100%';
+          musicYoutubeProgressBar.classList.add('animate-pulse');
+        }
+        updateYoutubePlaylistSelectionSummary();
+      }
+      return;
+    }
+
+    // ========================================================
+    // MODO VIDEO INDIVIDUAL
+    // ========================================================
     const targetPlaylistId = (selectYoutubeTargetPlaylist && selectYoutubeTargetPlaylist.value)
       || (selectActivePlaylist && selectActivePlaylist.value)
       || 'playlist-default';
@@ -6390,6 +7432,13 @@ if (btnSubmitMusicYoutube) {
     }
     if (musicYoutubeStatusBox) {
       musicYoutubeStatusBox.classList.remove('hidden');
+    }
+    if (musicYoutubeStatusCounter) {
+      musicYoutubeStatusCounter.textContent = '';
+    }
+    if (musicYoutubeProgressBar) {
+      musicYoutubeProgressBar.style.width = '100%';
+      musicYoutubeProgressBar.classList.add('animate-pulse');
     }
     if (musicYoutubeStatusText) {
       musicYoutubeStatusText.textContent = '⏳ Extrayendo audio y portada desde YouTube y subiendo al servidor...';
@@ -6420,27 +7469,10 @@ if (btnSubmitMusicYoutube) {
         inputMusicYoutubeArtist.value = '';
         inputMusicYoutubeArtist.placeholder = 'Se autodetecta de YouTube...';
       }
-      if (musicYoutubePreviewCard) musicYoutubePreviewCard.classList.add('hidden');
+      setYoutubeSinglePreviewVisible(false);
       lastPreviewedYoutubeUrl = '';
 
-      // Si el motor MP3 no incluyó la duración en segundos, medirla en silencio desde los metadatos del archivo recién subido
-      if (data.track && data.track.id && data.track.url && !data.track.duration) {
-        try {
-          const probeAudio = new Audio();
-          probeAudio.preload = 'metadata';
-          probeAudio.muted = true;
-          probeAudio.volume = 0;
-          probeAudio.onloadedmetadata = () => {
-            if (Number.isFinite(probeAudio.duration) && probeAudio.duration > 0) {
-              socket.emit('music-update-track', {
-                id: data.track.id,
-                duration: Math.round(probeAudio.duration)
-              });
-            }
-          };
-          probeAudio.src = data.track.url;
-        } catch (e) {}
-      }
+      probeUploadedTrackDurationSilently(data.track);
 
       showToast(`✅ "${data.track ? data.track.title : 'Canción'}" descargada de YouTube y agregada a la playlist`);
     } catch (err) {

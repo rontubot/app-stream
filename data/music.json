@@ -1,0 +1,13 @@
+{
+  "tracks": [],
+  "playlists": [
+    {
+      "id": "playlist-default",
+      "name": "Playlist General Stream",
+      "description": "Lista principal de reproducción en vivo para el stream",
+      "trackIds": [],
+      "createdAt": 1796951271604,
+      "updatedAt": 1796951271604
+    }
+  ]
+}

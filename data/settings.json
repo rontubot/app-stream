@@ -8,7 +8,8 @@
   },
   "topHud": {
     "isVisible": true,
-    "customText": ""
+    "customText": "",
+    "spectrumEnabled": true
   },
   "chatOverlay": {
     "ttsEnabled": true,
@@ -23,8 +24,97 @@
     "title": "LA VELADA DEL CAOS",
     "description": "Transmisión especial en vivo • Prepárate para el gran evento",
     "image": "",
+    "targetDate": "2026-12-10",
     "targetTime": "22:00",
-    "targetTimestamp": null,
+    "targetTimestamp": 1796950800000,
+    "events": [
+      {
+        "id": "event-initial-1",
+        "title": "LA VELADA DEL CAOS",
+        "description": "Transmisión especial en vivo • Prepárate para el gran evento",
+        "image": "",
+        "targetDate": "2026-12-10",
+        "targetTime": "22:00",
+        "targetTimestamp": 1796950800000,
+        "published": true,
+        "createdAt": 1796951271603,
+        "updatedAt": 1796951271603
+      }
+    ],
+    "updatedAt": null
+  },
+  "quiz": {
+    "isVisible": false,
+    "questionId": "etapa1-q1",
+    "section": "anime",
+    "stage": "etapa1",
+    "game": "",
+    "type": "multiple",
+    "category": "ETAPA 1 • SELECCIÓN MÚLTIPLE (PREGUNTA 1 DE 10)",
+    "question": "¿Cuántas puertas abre Rock Lee en su enfrentamiento contra Gaara en Naruto clásico?",
+    "options": {
+      "A": "Tres puertas",
+      "B": "Cuatro puertas",
+      "C": "Cinco puertas",
+      "D": "Seis puertas"
+    },
+    "correctOption": "C",
+    "selectedOption": null,
+    "explanation": "Rock Lee llega hasta la quinta de las ocho puertas internas para ejecutar el Loto Inverso. Esto ocurre durante el episodio 50 de Naruto clásico.",
+    "showCorrect": false,
+    "shownAt": null,
+    "updatedAt": null
+  },
+  "quizGame": {
+    "enabled": false,
+    "showScoreboardOnObs": true,
+    "teamCount": 2,
+    "maxPlayersPerTeam": 4,
+    "pointsPerQuestion": 10,
+    "targetScore": 100,
+    "turnDurationSec": 10,
+    "reboundMode": "auto_next",
+    "winnerTeamId": null,
+    "playedQuestionIds": [],
+    "teams": [
+      {
+        "id": "team-1",
+        "name": "EQUIPO ROJO",
+        "color": "#ef4444",
+        "score": 0
+      },
+      {
+        "id": "team-2",
+        "name": "EQUIPO AZUL",
+        "color": "#38bdf8",
+        "score": 0
+      },
+      {
+        "id": "team-3",
+        "name": "EQUIPO AMARILLO",
+        "color": "#fbbf24",
+        "score": 0
+      },
+      {
+        "id": "team-4",
+        "name": "EQUIPO VERDE",
+        "color": "#00ff66",
+        "score": 0
+      }
+    ]
+  },
+  "music": {
+    "activePlaylistId": "playlist-default",
+    "currentTrackId": null,
+    "currentTrack": null,
+    "volume": 75,
+    "isMuted": false,
+    "autoplay": true,
+    "shuffle": false,
+    "loopMode": "playlist",
+    "showNotificationOnChange": true,
+    "notificationDurationSec": 8,
+    "loadingSceneMiniHud": true,
     "updatedAt": null
   }
 }

@@ -1,0 +1,883 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#05080f">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Botón de Emergencia • Trivia En Vivo | BirraVerde</title>
+  <link rel="icon" type="image/png" href="/assets/isotipo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700;800&family=Rajdhani:wght@600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-dark: #05080f;
+      --bg-card: #0c1424;
+      --border: rgba(56, 189, 248, 0.25);
+      --green: #00ff66;
+      --red: #ef4444;
+      --amber: #fbbf24;
+      --team-color: #ef4444;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      min-height: 100dvh;
+      background:
+        radial-gradient(circle at 50% 0%, rgba(14, 116, 144, 0.25) 0%, transparent 55%),
+        radial-gradient(circle at 50% 100%, rgba(239, 68, 68, 0.14) 0%, transparent 55%),
+        var(--bg-dark);
+      color: #f8fafc;
+      font-family: 'Rajdhani', system-ui, sans-serif;
+      overflow-x: hidden;
+      overscroll-behavior: none;
+    }
+
+    body.flash-emergency {
+      animation: bgEmergencyFlash 0.65s ease-out;
+    }
+
+    @keyframes bgEmergencyFlash {
+      0%, 40% { background-color: rgba(239, 68, 68, 0.35); }
+      20%, 100% { background-color: var(--bg-dark); }
+    }
+
+    .app-shell {
+      max-width: 480px;
+      min-height: 100dvh;
+      margin: 0 auto;
+      padding: max(12px, env(safe-area-inset-top)) 14px max(16px, env(safe-area-inset-bottom)) 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    /* Header */
+    .top-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 12px;
+      background: rgba(12, 20, 36, 0.92);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      backdrop-filter: blur(10px);
+    }
+
+    .brand-row {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+    }
+
+    .brand-logo {
+      width: 30px;
+      height: 30px;
+      object-fit: contain;
+      filter: drop-shadow(0 0 8px rgba(0, 255, 102, 0.6));
+      flex-shrink: 0;
+    }
+
+    .brand-title {
+      font-family: 'Chakra Petch', sans-serif;
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      line-height: 1.1;
+      color: #ffffff;
+    }
+
+    .brand-sub {
+      font-size: 11px;
+      font-weight: 700;
+      color: #94a3b8;
+      letter-spacing: 0.5px;
+    }
+
+    .conn-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 9px;
+      border-radius: 999px;
+      font-family: 'Chakra Petch', sans-serif;
+      font-size: 10px;
+      font-weight: 800;
+      text-transform: uppercase;
+      background: rgba(0, 255, 102, 0.14);
+      border: 1px solid rgba(0, 255, 102, 0.45);
+      color: var(--green);
+      flex-shrink: 0;
+    }
+
+    .conn-pill.offline {
+      background: rgba(239, 68, 68, 0.16);
+      border-color: rgba(239, 68, 68, 0.5);
+      color: #f87171;
+    }
+
+    .conn-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+      box-shadow: 0 0 8px currentColor;
+    }
+
+    /* Screens */
+    .screen {
+      display: none;
+      flex-direction: column;
+      gap: 12px;
+      flex: 1;
+    }
+
+    .screen.active {
+      display: flex;
+    }
+
+    /* Join Card */
+    .card {
+      background: rgba(12, 20, 36, 0.92);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 16px;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+    }
+
+    .section-title {
+      font-family: 'Chakra Petch', sans-serif;
+      font-size: 14px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: #fbbf24;
+      margin-bottom: 4px;
+    }
+
+    .section-desc {
+      font-size: 13px;
+      color: #cbd5e1;
+      line-height: 1.3;
+      margin-bottom: 14px;
+    }
+
+    .input-label {
+      display: block;
+      font-family: 'Chakra Petch', sans-serif;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      color: #94a3b8;
+      margin-bottom: 6px;
+    }
+
+    .text-input {
+      width: 100%;
+      padding: 13px 15px;
+      border-radius: 12px;
+      background: #060b14;
+      border: 2px solid rgba(56, 189, 248, 0.35);
+      color: #ffffff;
+      font-family: 'Chakra Petch', sans-serif;
+      font-size: 17px;
+      font-weight: 700;
+      outline: none;
+      user-select: text;
+      -webkit-user-select: text;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+
+    .text-input:focus {
+      border-color: var(--green);
+      box-shadow: 0 0 16px rgba(0, 255, 102, 0.25);
+    }
+
+    .teams-select-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 8px;
+    }
+
+    .team-choice-card {
+      position: relative;
+      padding: 12px 10px;
+      border-radius: 14px;
+      background: rgba(6, 11, 20, 0.9);
+      border: 2px solid rgba(148, 163, 184, 0.25);
+      text-align: left;
+      cursor: pointer;
+      transition: transform 0.15s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      color: #ffffff;
+      font-family: inherit;
+    }
+
+    .team-choice-card:active {
+      transform: scale(0.97);
+    }
+
+    .team-choice-card.selected {
+      border-color: var(--card-color, #00ff66);
+      background: rgba(15, 25, 45, 0.96);
+      box-shadow: 0 0 18px color-mix(in srgb, var(--card-color, #00ff66) 40%, transparent);
+    }
+
+    .team-choice-card.is-full {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .team-choice-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .team-color-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--card-color, #ef4444);
+      box-shadow: 0 0 10px var(--card-color, #ef4444);
+      flex-shrink: 0;
+    }
+
+    .team-choice-name {
+      font-family: 'Chakra Petch', sans-serif;
+      font-size: 13px;
+      font-weight: 800;
+      text-transform: uppercase;
+      color: #ffffff;
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .team-choice-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      font-weight: 700;
+      color: #94a3b8;
+    }
+
+    .team-players-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      min-height: 18px;
+    }
+
+    .player-mini-chip {
+      padding: 1px 6px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.08);
+      font-size: 10px;
+      font-weight: 700;
+      color: #e2e8f0;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .btn-primary {
+      width: 100%;
+      padding: 15px 18px;
+      border: none;
+      border-radius: 14px;
+      background: linear-gradient(135deg, #00ff66 0%, #10b981 100%);
+      color: #04130a;
+      font-family: 'Chakra Petch', sans-serif;
+      font-size: 16px;
+      font-weight: 800;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      cursor: pointer;
+      box-shadow: 0 8px 24px rgba(0, 255, 102, 0.35);
+      transition: transform 0.12s ease, opacity 0.2s ease;
+    }
+
+    .btn-primary:active {
+      transform: scale(0.98);
+    }
+
+    .btn-primary:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .error-msg {
+      display: none;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: rgba(239, 68, 68, 0.16);
+      border: 1px solid rgba(239, 68, 68, 0.55);
+      color: #fca5a5;
+      font-size: 13px;
+      font-weight: 700;
+      text-align: center;
+    }
+
+    .error-msg.visible {
+      display: block;
+    }
+
+    /* Active Game Screen */
+    .player-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 12px;
+      border-radius: 14px;
+      background: rgba(12, 20, 36, 0.92);
+      border: 2px solid var(--team-color);
+      box-shadow: 0 0 18px color-mix(in srgb, var(--team-color) 28%, transparent);
+    }
+
+    .player-identity {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+    }
+
+    .team-avatar-badge {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: var(--team-color);
+      color: #05080f;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'Chakra Petch', sans-serif;
+      font-size: 16px;
+      font-weight: 800;
+      flex-shrink: 0;
+    }
+
+    .player-name-lbl {
+      font-family: 'Chakra Petch', sans-serif;
+      font-size: 14px;
+      font-weight: 800;
+      color: #ffffff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .player-team-lbl {
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      color: var(--team-color);
+      letter-spacing: 0.7px;
+    }
+
+    .bar-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .icon-btn {
+      padding: 7px 10px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      color: #e2e8f0;
+      font-family: 'Chakra Petch', sans-serif;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .icon-btn.active {
+      border-color: var(--green);
+      color: var(--green);
+    }
+
+    /* Scoreboard */
+    .scoreboard-strip {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+
+    .score-card {
+      padding: 8px 10px;
+      border-radius: 12px;
+      background: rgba(10, 17, 32, 0.92);
+      border: 1.5px solid rgba(148, 163, 184, 0.2);
+      transition: transform 0.2s, border-color 0.2s, box-shadow 0.2s;
+    }
+
+    .score-card.is-turn {
+      border-color: var(--sc-color, #fbbf24);
+      box-shadow: 0 0 18px color-mix(in srgb, var(--sc-color, #fbbf24) 45%, transparent);
+      transform: scale(1.02);
+    }
+
+    .score-card.is-locked {
+      opacity: 0.5;
+    }
+
+    .score-card-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      margin-bottom: 5px;
+    }
+
+    .score-team-name {
+      font-family: 'Chakra Petch', sans-serif;
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      color: var(--sc-color, #ffffff);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .score-pts {
+      font-family: 'Chakra Petch', sans-serif;
+      font-size: 15px;
+      font-weight: 800;
+      color: #ffffff;
+      flex-shrink: 0;
+    }
+
+    .score-bar-track {
+      width: 100%;
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.1);
+      overflow: hidden;
+    }
+
+    .score-bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--sc-color, #00ff66);
+      transition: width 0.35s ease;
+    }
+
+    /* Question Preview Box */
+    .question-box {
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: linear-gradient(180deg, rgba(11, 25, 46, 0.95) 0%, rgba(6, 13, 24, 0.95) 100%);
+      border: 1.5px solid rgba(56, 189, 248, 0.4);
+      text-align: center;
+    }
+
+    .question-cat {
+      font-family: 'Chakra Petch', sans-serif;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 1px;
+      color: #fbbf24;
+      text-transform: uppercase;
+      margin-bottom: 4px;
+    }
+
+    .question-text {
+      font-size: 16px;
+      font-weight: 800;
+      line-height: 1.25;
+      color: #ffffff;
+      text-transform: uppercase;
+    }
+
+    /* Giant Emergency Buzzer Stage */
+    .buzzer-stage {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      padding: 8px 0;
+      min-height: 290px;
+    }
+
+    .turn-banner {
+      width: 100%;
+      padding: 10px 14px;
+      border-radius: 14px;
+      text-align: center;
+      font-family: 'Chakra Petch', sans-serif;
+      font-size: 14px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1.5px solid rgba(148, 163, 184, 0.3);
+      color: #cbd5e1;
+      transition: all 0.2s ease;
+    }
+
+    .turn-banner.state-armed {
+      background: rgba(239, 68, 68, 0.22);
+      border-color: #ef4444;
+      color: #fecaca;
+      box-shadow: 0 0 20px rgba(239, 68, 68, 0.35);
+    }
+
+    .turn-banner.state-my-turn {
+      background: rgba(0, 255, 102, 0.2);
+      border-color: var(--green);
+      color: #ffffff;
+      box-shadow: 0 0 24px rgba(0, 255, 102, 0.35);
+    }
+
+    .turn-banner.state-other-turn {
+      background: rgba(251, 191, 36, 0.15);
+      border-color: #fbbf24;
+      color: #fde68a;
+    }
+
+    .turn-banner.state-winner {
+      background: linear-gradient(135deg, rgba(251, 191, 36, 0.3), rgba(0, 255, 102, 0.25));
+      border-color: #fbbf24;
+      color: #ffffff;
+      box-shadow: 0 0 30px rgba(251, 191, 36, 0.45);
+    }
+
+    /* Countdown display */
+    .timer-display {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .timer-display.visible {
+      display: flex;
+    }
+
+    .timer-digits {
+      font-family: 'Chakra Petch', sans-serif;
+      font-size: 56px;
+      font-weight: 800;
+      line-height: 1;
+      color: #ffffff;
+      text-shadow: 0 0 22px rgba(251, 191, 36, 0.7);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .timer-digits.urgent {
+      color: #ef4444;
+      text-shadow: 0 0 26px rgba(239, 68, 68, 0.95);
+      animation: timerPulse 0.45s infinite alternate;
+    }
+
+    @keyframes timerPulse {
+      from { transform: scale(1); }
+      to { transform: scale(1.09); }
+    }
+
+    .timer-bar-wrap {
+      width: 240px;
+      height: 10px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.12);
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+    }
+
+    .timer-bar-fill {
+      height: 100%;
+      width: 100%;
+      background: linear-gradient(90deg, #ef4444, #fbbf24, #00ff66);
+      transition: width 0.08s linear;
+    }
+
+    /* Emergency Panic Button */
+    .buzzer-housing {
+      position: relative;
+      width: 246px;
+      height: 246px;
+      border-radius: 50%;
+      padding: 15px;
+      background:
+        repeating-linear-gradient(
+          -45deg,
+          #1e293b 0px,
+          #1e293b 12px,
+          #0f172a 12px,
+          #0f172a 24px
+        );
+      border: 4px solid #334155;
+      box-shadow:
+        0 18px 40px rgba(0, 0, 0, 0.75),
+        inset 0 4px 10px rgba(255, 255, 255, 0.14);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: border-color 0.25s, box-shadow 0.25s;
+    }
+
+    .buzzer-housing.is-armed {
+      border-color: #fbbf24;
+      background:
+        repeating-linear-gradient(
+          -45deg,
+          #fbbf24 0px,
+          #fbbf24 12px,
+          #111827 12px,
+          #111827 24px
+        );
+      box-shadow:
+        0 0 38px rgba(239, 68, 68, 0.6),
+        0 18px 45px rgba(0, 0, 0, 0.85);
+      animation: armedRingPulse 1.2s infinite ease-in-out;
+    }
+
+    @keyframes armedRingPulse {
+      0%, 100% { box-shadow: 0 0 26px rgba(239, 68, 68, 0.55), 0 18px 45px rgba(0, 0, 0, 0.85); }
+      50% { box-shadow: 0 0 54px rgba(239, 68, 68, 0.95), 0 18px 45px rgba(0, 0, 0, 0.85); }
+    }
+
+    .buzzer-btn {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      border: 5px solid rgba(255, 255, 255, 0.22);
+      background: radial-gradient(circle at 35% 28%, #475569 0%, #1e293b 55%, #0f172a 100%);
+      color: #94a3b8;
+      font-family: 'Chakra Petch', sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      cursor: not-allowed;
+      touch-action: manipulation;
+      box-shadow:
+        0 12px 0 #090d16,
+        inset 0 8px 18px rgba(255, 255, 255, 0.14),
+        inset 0 -10px 18px rgba(0, 0, 0, 0.65);
+      transition: transform 0.06s ease, box-shadow 0.06s ease, background 0.2s ease;
+    }
+
+    .buzzer-btn.is-armed {
+      cursor: pointer;
+      border-color: rgba(255, 255, 255, 0.45);
+      background: radial-gradient(circle at 35% 26%, #ff6b6b 0%, #dc2626 48%, #7f1d1d 100%);
+      color: #ffffff;
+      box-shadow:
+        0 12px 0 #5c1010,
+        0 0 36px rgba(239, 68, 68, 0.75),
+        inset 0 10px 22px rgba(255, 255, 255, 0.35),
+        inset 0 -12px 22px rgba(0, 0, 0, 0.45);
+    }
+
+    .buzzer-btn.is-armed:active,
+    .buzzer-btn.is-pressed {
+      transform: translateY(9px) scale(0.97);
+      box-shadow:
+        0 3px 0 #5c1010,
+        0 0 46px rgba(239, 68, 68, 0.95),
+        inset 0 6px 14px rgba(0, 0, 0, 0.45);
+    }
+
+    .buzzer-btn.is-my-turn {
+      border-color: #ffffff;
+      background: radial-gradient(circle at 35% 26%, #4ade80 0%, #16a34a 52%, #14532d 100%);
+      color: #ffffff;
+      box-shadow:
+        0 8px 0 #052e16,
+        0 0 40px rgba(0, 255, 102, 0.7),
+        inset 0 8px 20px rgba(255, 255, 255, 0.3);
+    }
+
+    .buzzer-btn.is-winner {
+      border-color: #fef08a;
+      background: radial-gradient(circle at 35% 26%, #fde047 0%, #d97706 55%, #78350f 100%);
+      color: #ffffff;
+      box-shadow:
+        0 8px 0 #451a03,
+        0 0 42px rgba(251, 191, 36, 0.8);
+    }
+
+    .buzzer-emoji {
+      font-size: 46px;
+      line-height: 1;
+      filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.45));
+    }
+
+    .buzzer-main-text {
+      font-size: 24px;
+      font-weight: 800;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      text-shadow: 0 3px 6px rgba(0, 0, 0, 0.65);
+    }
+
+    .buzzer-sub-text {
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.8px;
+      opacity: 0.9;
+      text-transform: uppercase;
+      padding: 0 12px;
+      text-align: center;
+    }
+
+    .footer-hint {
+      text-align: center;
+      font-size: 12px;
+      color: #64748b;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="top-header">
+      <div class="brand-row">
+        <img src="/assets/isotipo.png" alt="BirraVerde" class="brand-logo">
+        <div>
+          <div class="brand-title">TRIVIA EN VIVO • EQUIPOS</div>
+          <div class="brand-sub" id="header-meta-sub">Botón de Emergencia Móvil</div>
+        </div>
+      </div>
+      <div class="conn-pill" id="conn-pill">
+        <span class="conn-dot"></span>
+        <span id="conn-text">EN VIVO</span>
+      </div>
+    </header>
+
+    <!-- PANTALLA 1: REGISTRO (NOMBRE Y SELECCIÓN DE EQUIPO) -->
+    <main id="screen-join" class="screen active">
+      <div class="card">
+        <div class="section-title">🎮 ÚNETE AL CONCURSO</div>
+        <p class="section-desc">
+          Escribe tu nombre y escoge tu equipo. Cuando aparezca la pregunta en pantalla, ¡presiona el botón de emergencia primero para ganar 10 segundos y responder!
+        </p>
+
+        <div style="margin-bottom: 14px;">
+          <label for="input-player-name" class="input-label">1. Tu Nombre o Apodo</label>
+          <input
+            type="text"
+            id="input-player-name"
+            class="text-input"
+            maxlength="24"
+            placeholder="Ej: Luismi, Carlos, Ana..."
+            autocomplete="nickname"
+          >
+        </div>
+
+        <div style="margin-bottom: 14px;">
+          <label class="input-label" id="label-choose-team">2. Escoge tu Grupo (Máx. 4 jugadores por equipo)</label>
+          <div id="teams-select-grid" class="teams-select-grid">
+            <!-- Renderizado dinámico -->
+          </div>
+        </div>
+
+        <div id="join-error" class="error-msg" style="margin-bottom: 12px;"></div>
+
+        <button type="button" id="btn-join-game" class="btn-primary">
+          🚨 ENTRAR AL BOTÓN DE EMERGENCIA
+        </button>
+      </div>
+
+      <div class="footer-hint">
+        Meta del juego: <strong id="hint-target-score" style="color:#fbbf24;">100 puntos</strong> (+<span id="hint-pts-per-q">10</span> pts por respuesta correcta)
+      </div>
+    </main>
+
+    <!-- PANTALLA 2: BOTÓN DE EMERGENCIA EN VIVO -->
+    <main id="screen-buzzer" class="screen">
+      <!-- Info de Jugador y Equipo -->
+      <div class="player-bar" id="player-bar">
+        <div class="player-identity">
+          <div class="team-avatar-badge" id="my-team-avatar">E1</div>
+          <div style="min-width: 0;">
+            <div class="player-name-lbl" id="my-player-name">Jugador</div>
+            <div class="player-team-lbl" id="my-team-name">EQUIPO ROJO</div>
+          </div>
+        </div>
+        <div class="bar-actions">
+          <button type="button" id="btn-toggle-sound" class="icon-btn active" title="Activar o silenciar sonido en tu teléfono">
+            🔊 Audio
+          </button>
+          <button type="button" id="btn-change-team" class="icon-btn">
+            Cambiar
+          </button>
+        </div>
+      </div>
+
+      <!-- Marcador en Vivo -->
+      <div id="live-scoreboard" class="scoreboard-strip">
+        <!-- Renderizado dinámico -->
+      </div>
+
+      <!-- Pregunta Actual (Referencia rápida) -->
+      <div class="question-box" id="mobile-question-box">
+        <div class="question-cat" id="mobile-q-cat">ESPERANDO PREGUNTA DEL HOST</div>
+        <div class="question-text" id="mobile-q-text">Mantente atento a la pantalla del stream...</div>
+      </div>
+
+      <!-- Zona Central del Botón de Emergencia -->
+      <div class="buzzer-stage">
+        <div id="turn-banner" class="turn-banner">
+          ESPERANDO QUE EL HOST LANCE LA PREGUNTA...
+        </div>
+
+        <!-- Contador Regresivo de 10 Segundos -->
+        <div id="timer-display" class="timer-display">
+          <div id="timer-digits" class="timer-digits">10.0</div>
+          <div class="timer-bar-wrap">
+            <div id="timer-bar-fill" class="timer-bar-fill"></div>
+          </div>
+        </div>
+
+        <!-- Botón Gigante de Emergencia -->
+        <div id="buzzer-housing" class="buzzer-housing">
+          <button type="button" id="btn-emergency-buzzer" class="buzzer-btn" disabled>
+            <span class="buzzer-emoji" id="buzzer-emoji">🔒</span>
+            <span class="buzzer-main-text" id="buzzer-main-text">ESPERA</span>
+            <span class="buzzer-sub-text" id="buzzer-sub-text">Se activará con la pregunta</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="footer-hint" id="live-footer-hint">
+        Cuando el botón se ponga ROJO, ¡presiónalo rápido para responder!
+      </div>
+    </main>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/js/buzzer.js"></script>
+</body>
+</html>

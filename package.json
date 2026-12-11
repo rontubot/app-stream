@@ -13,9 +13,9 @@
   "type": "commonjs",
   "dependencies": {
     "express": "^5.3.0",
+    "msedge-tts": "^2.1.1",
     "pg": "^8.23.1",
     "socket.io": "^4.8.4",
     "ws": "^8.22.2"
-    
   }
 }

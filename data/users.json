@@ -1,0 +1,20 @@
+[
+  {
+    "id": "user-nivel-1",
+    "username": "admin",
+    "displayName": "Admin Principal (Nivel 1)",
+    "level": "nivel_1",
+    "passwordHash": "cdedb3747c1ac5d76578c84001b2275d:32fcdffb8f05e1834da54dc18aecc3d099f223db237b1beb7b440a79ddd454affd21ad5f08d44b9bd69c4f6b7537519d3793603cdd0d7c1b824ebd1f66abee42",
+    "createdAt": 1796951271648,
+    "updatedAt": 1796951271648
+  },
+  {
+    "id": "user-mods",
+    "username": "mods",
+    "displayName": "Equipo Moderadores (MODS)",
+    "level": "mods",
+    "passwordHash": "06757a67fe6aa6047f9eba8dba3086dc:ed6461e08b7884f0f70c7f625d7e1815d190f725cfaf2cb13abdd30c1adcd62efd8e9b22f4b4c2bef96f1538de9aea652db2e2e5be4588c33bf6561a0b05a49a",
+    "createdAt": 1796951271683,
+    "updatedAt": 1796951271683
+  }
+]

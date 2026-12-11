@@ -817,6 +817,9 @@ socket.on('state-update', (state) => {
   if (state.quiz) {
     updateMillionaireQuizHud(state.quiz);
   }
+  if (state.quizGame) {
+    updateQuizGameObsHud(state.quizGame, state.quiz);
+  }
 
   if (state.music && typeof updateOverlayMusicFromState === 'function') {
     updateOverlayMusicFromState(state.music);
@@ -1384,13 +1387,22 @@ function resolveTtsLangFromVoice(voiceName = '') {
 
 async function speakViaServerAudio(phrase, options, token) {
   if (!obsTtsAudio) return false;
-  const lang = resolveTtsLangFromVoice(options.ttsVoiceName || currentChatOverlayState.ttsVoiceName || '');
-  const ttsUrl = `/api/tts?text=${encodeURIComponent(phrase)}&lang=${encodeURIComponent(lang)}`;
+  const voiceName = options.ttsVoiceName || currentChatOverlayState.ttsVoiceName || 'es-ES-AlvaroNeural';
+  const rawRate = typeof options.ttsRate === 'number'
+    ? options.ttsRate
+    : (currentChatOverlayState.ttsRate || 0.93);
+  const rawPitch = typeof options.ttsPitch === 'number'
+    ? options.ttsPitch
+    : (currentChatOverlayState.ttsPitch || 0.82);
+
+  const ttsUrl = `/api/tts?text=${encodeURIComponent(phrase)}&voice=${encodeURIComponent(voiceName)}&rate=${encodeURIComponent(rawRate)}&pitch=${encodeURIComponent(rawPitch)}`;
 
   let blob;
+  let ttsEngine = 'edge-neural';
   try {
     const resp = await fetch(ttsUrl);
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    ttsEngine = resp.headers.get('X-TTS-Engine') || 'edge-neural';
     blob = await resp.blob();
     if (!blob || blob.size < 128) throw new Error('Audio TTS vacío');
   } catch (err) {
@@ -1422,9 +1434,6 @@ async function speakViaServerAudio(phrase, options, token) {
       const objUrl = URL.createObjectURL(blob);
       activeTtsBlobUrl = objUrl;
 
-      const rawRate = typeof options.ttsRate === 'number'
-        ? options.ttsRate
-        : (currentChatOverlayState.ttsRate || 0.93);
       const safeRate = Math.max(0.75, Math.min(1.35, Number(rawRate) || 0.95));
 
       obsTtsAudio.onended = () => finish(true);
@@ -1433,7 +1442,8 @@ async function speakViaServerAudio(phrase, options, token) {
       obsTtsAudio.volume = 1.0;
       obsTtsAudio.src = objUrl;
       obsTtsAudio.preservesPitch = true;
-      obsTtsAudio.playbackRate = safeRate;
+      // Si Edge Neural ya aplicó velocidad y tono reales en el MP3, reproducir a 1.0x sin doble distorsión
+      obsTtsAudio.playbackRate = ttsEngine === 'edge-neural' ? 1.0 : safeRate;
 
       const maxWaitMs = Math.max(12000, Math.min(45000, phrase.length * 145 + 4000));
       safetyTimer = setTimeout(() => {
@@ -2569,6 +2579,386 @@ function updateMillionaireQuizHud(quizState) {
     document.body.classList.remove('quiz-hud-active');
   }
 }
+
+// ============================================================
+// JUEGO ACTIVO POR EQUIPOS + SONIDO DE EMERGENCIA + CRONÓMETRO 10s (OBS)
+// ============================================================
+const quizObsScoreboard = document.getElementById('quiz-obs-scoreboard');
+const quizObsWinnerBanner = document.getElementById('quiz-obs-winner-banner');
+const quizObsWinnerName = document.getElementById('quiz-obs-winner-name');
+const quizObsWinnerScore = document.getElementById('quiz-obs-winner-score');
+const quizObsWinnerPlayers = document.getElementById('quiz-obs-winner-players');
+
+const quizObsBuzzerBanner = document.getElementById('quiz-obs-buzzer-banner');
+const quizObsBuzzerIcon = document.getElementById('quiz-obs-buzzer-icon');
+const quizObsBuzzerKicker = document.getElementById('quiz-obs-buzzer-kicker');
+const quizObsBuzzerHeadline = document.getElementById('quiz-obs-buzzer-headline');
+const quizObsTimerBox = document.getElementById('quiz-obs-timer-box');
+const quizObsTimerDigits = document.getElementById('quiz-obs-timer-digits');
+const quizObsTimerTrack = document.getElementById('quiz-obs-timer-track');
+const quizObsTimerFill = document.getElementById('quiz-obs-timer-fill');
+
+let currentObsQuizGameState = null;
+let lastObsBuzzerEventId = null;
+let lastObsTickSec = null;
+
+function canPlayObsQuizSfx() {
+  return !(isMasterMuted || (typeof multicamSettingsCurrent !== 'undefined' && multicamSettingsCurrent.audioMutedOverall) || isOverlayEmbeddedPreview);
+}
+
+// Sonido de Emergencia estilo concurso de preguntas (al presionar el botón en el teléfono)
+function playQuizEmergencyBuzzerSound() {
+  if (!canPlayObsQuizSfx()) return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+
+    // Doble pulso de sirena / alarma de emergencia potente + golpe de timbre
+    [0, 0.25].forEach((offset) => {
+      const osc1 = ctx.createOscillator();
+      const osc2 = ctx.createOscillator();
+      const gain = ctx.createGain();
+
+      osc1.type = 'sawtooth';
+      osc2.type = 'square';
+      osc1.frequency.setValueAtTime(640, now + offset);
+      osc1.frequency.exponentialRampToValueAtTime(920, now + offset + 0.17);
+      osc2.frequency.setValueAtTime(320, now + offset);
+      osc2.frequency.exponentialRampToValueAtTime(460, now + offset + 0.17);
+
+      gain.gain.setValueAtTime(0.001, now + offset);
+      gain.gain.linearRampToValueAtTime(0.28, now + offset + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.22);
+
+      osc1.connect(gain);
+      osc2.connect(gain);
+      gain.connect(ctx.destination);
+
+      osc1.start(now + offset);
+      osc2.start(now + offset);
+      osc1.stop(now + offset + 0.23);
+      osc2.stop(now + offset + 0.23);
+    });
+
+    setTimeout(() => { try { ctx.close(); } catch (e) {} }, 900);
+  } catch (err) {
+    console.warn('[Overlay Quiz] Error reproduciendo sonido de emergencia:', err);
+  }
+}
+
+// Sonido de Rebote (cuando se acaban los 10s o falla y pasa al otro equipo)
+function playQuizReboundSound() {
+  if (!canPlayObsQuizSfx()) return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+
+    const seq = [
+      { f: 440, start: 0.0, dur: 0.14, type: 'sawtooth' },
+      { f: 310, start: 0.15, dur: 0.16, type: 'sawtooth' },
+      { f: 780, start: 0.34, dur: 0.22, type: 'triangle' }
+    ];
+    seq.forEach(({ f, start, dur, type }) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(f, now + start);
+      gain.gain.setValueAtTime(0.001, now + start);
+      gain.gain.linearRampToValueAtTime(0.24, now + start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + start + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + start);
+      osc.stop(now + start + dur + 0.03);
+    });
+    setTimeout(() => { try { ctx.close(); } catch (e) {} }, 850);
+  } catch (e) {}
+}
+
+// Sonido de tiempo agotado para todos
+function playQuizExpiredSound() {
+  if (!canPlayObsQuizSfx()) return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+
+    [0, 0.26].forEach((offset) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(170, now + offset);
+      osc.frequency.linearRampToValueAtTime(135, now + offset + 0.22);
+      gain.gain.setValueAtTime(0.001, now + offset);
+      gain.gain.linearRampToValueAtTime(0.26, now + offset + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.23);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + offset);
+      osc.stop(now + offset + 0.25);
+    });
+    setTimeout(() => { try { ctx.close(); } catch (e) {} }, 750);
+  } catch (e) {}
+}
+
+// Tick de alerta en los últimos 3 segundos
+function playQuizCountdownTickSound(urgent = false) {
+  if (!canPlayObsQuizSfx()) return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(urgent ? 980 : 720, now);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.16, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.11);
+    setTimeout(() => { try { ctx.close(); } catch (e) {} }, 250);
+  } catch (e) {}
+}
+
+// Fanfarria triunfal cuando un equipo llega a la meta (100 pts)
+function playQuizWinnerFanfareSound() {
+  if (!canPlayObsQuizSfx()) return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    const notes = [
+      { f: 523.25, s: 0.0, d: 0.16 },
+      { f: 659.25, s: 0.14, d: 0.16 },
+      { f: 783.99, s: 0.28, d: 0.18 },
+      { f: 1046.5, s: 0.44, d: 0.25 },
+      { f: 783.99, s: 0.66, d: 0.16 },
+      { f: 1046.5, s: 0.82, d: 0.85 }
+    ];
+    notes.forEach(({ f, s, d }) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, now + s);
+      gain.gain.setValueAtTime(0.001, now + s);
+      gain.gain.linearRampToValueAtTime(0.28, now + s + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + s + d);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + s);
+      osc.stop(now + s + d + 0.04);
+    });
+    setTimeout(() => { try { ctx.close(); } catch (e) {} }, 1900);
+  } catch (e) {}
+}
+
+function escapeObsHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function updateQuizGameObsHud(quizGame, quizState) {
+  currentObsQuizGameState = quizGame;
+  if (!quizGame) return;
+
+  const isEnabled = !!quizGame.enabled;
+  const activeCount = Math.max(2, Math.min(4, quizGame.teamCount || 2));
+  const activeTeams = Array.isArray(quizGame.teams) ? quizGame.teams.slice(0, activeCount) : [];
+  const target = Math.max(10, quizGame.targetScore || 100);
+  const lockedIds = Array.isArray(quizGame.lockedOutTeamIds) ? quizGame.lockedOutTeamIds : [];
+
+  // 1. Marcador superior en OBS
+  if (quizObsScoreboard) {
+    if (isEnabled && quizGame.showScoreboardOnObs !== false) {
+      quizObsScoreboard.innerHTML = activeTeams.map((team) => {
+        const isTurn = quizGame.activeTurnTeamId === team.id && (quizGame.buzzerState === 'answering' || quizGame.buzzerState === 'paused');
+        const isLocked = lockedIds.includes(team.id);
+        const pct = Math.min(100, Math.round(((team.score || 0) / target) * 100));
+        const playersCount = Array.isArray(team.players) ? team.players.length : 0;
+        const statusTxt = isTurn
+          ? '🚨 RESPONDIENDO'
+          : isLocked
+            ? '✕ SIN TURNO'
+            : `${playersCount} JUG.`;
+        return `
+          <div class="quiz-obs-team-card${isTurn ? ' is-active-turn' : ''}${isLocked ? ' is-locked-out' : ''}" style="--team-accent:${escapeObsHtml(team.color || '#38bdf8')};">
+            <div class="quiz-obs-team-top">
+              <div class="quiz-obs-team-name">${escapeObsHtml(team.name)}</div>
+              <div class="quiz-obs-team-score">${team.score || 0}<span>/${target}</span></div>
+            </div>
+            <div class="quiz-obs-team-bar">
+              <div class="quiz-obs-team-bar-fill" style="width:${pct}%;"></div>
+            </div>
+            <div class="quiz-obs-team-sub">
+              <span>${statusTxt}</span>
+              <span>${pct}%</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+      quizObsScoreboard.classList.add('is-visible');
+    } else {
+      quizObsScoreboard.classList.remove('is-visible');
+    }
+  }
+
+  // 2. Banner de Ganador (al llegar a la meta de puntos)
+  if (quizObsWinnerBanner) {
+    const winnerTeam = isEnabled && quizGame.winnerTeamId
+      ? activeTeams.find(t => t.id === quizGame.winnerTeamId)
+      : null;
+    if (winnerTeam) {
+      quizObsWinnerBanner.style.setProperty('--winner-accent', winnerTeam.color || '#fbbf24');
+      if (quizObsWinnerName) quizObsWinnerName.textContent = winnerTeam.name;
+      if (quizObsWinnerScore) quizObsWinnerScore.textContent = `${winnerTeam.score} / ${target} PUNTOS`;
+      if (quizObsWinnerPlayers) {
+        const players = Array.isArray(winnerTeam.players) ? winnerTeam.players : [];
+        quizObsWinnerPlayers.innerHTML = players.map(p => `<span class="quiz-winner-player-pill">⭐ ${escapeObsHtml(p.name)}</span>`).join('');
+      }
+      quizObsWinnerBanner.classList.add('is-visible');
+    } else {
+      quizObsWinnerBanner.classList.remove('is-visible');
+    }
+  }
+
+  // 3. Banner de Botón de Emergencia + Cronómetro 10s encima del HUD Millonario
+  if (quizObsBuzzerBanner) {
+    const isQuizVisible = !!(quizState && quizState.isVisible);
+    if (!isEnabled || !isQuizVisible || quizGame.winnerTeamId) {
+      quizObsBuzzerBanner.classList.remove('is-visible');
+      return;
+    }
+
+    const activeTeam = activeTeams.find(t => t.id === quizGame.activeTurnTeamId);
+    const roundWinTeam = activeTeams.find(t => t.id === quizGame.roundWinnerTeamId);
+
+    if ((quizGame.buzzerState === 'answering' || quizGame.buzzerState === 'paused') && activeTeam) {
+      quizObsBuzzerBanner.style.setProperty('--buzzer-accent', activeTeam.color || '#ef4444');
+      if (quizObsBuzzerIcon) quizObsBuzzerIcon.textContent = quizGame.isReboundTurn ? '⚡' : '🚨';
+      if (quizObsBuzzerKicker) {
+        quizObsBuzzerKicker.textContent = quizGame.buzzerState === 'paused'
+          ? 'CRONÓMETRO EN PAUSA'
+          : quizGame.isReboundTurn
+            ? '¡TURNO DE REBOTE • 10 SEGUNDOS!'
+            : `🚨 ¡BOTÓN DE EMERGENCIA! • POR: ${String(quizGame.buzzedByPlayer || '').toUpperCase()}`;
+      }
+      if (quizObsBuzzerHeadline) {
+        quizObsBuzzerHeadline.textContent = `RESPONDE: ${activeTeam.name}`;
+      }
+      if (quizObsTimerBox) quizObsTimerBox.classList.add('is-visible');
+      if (quizObsTimerTrack) quizObsTimerTrack.classList.add('is-visible');
+      quizObsBuzzerBanner.classList.add('is-visible');
+    } else if (quizGame.buzzerState === 'armed') {
+      quizObsBuzzerBanner.style.setProperty('--buzzer-accent', '#ef4444');
+      if (quizObsBuzzerIcon) quizObsBuzzerIcon.textContent = '🚨';
+      if (quizObsBuzzerKicker) {
+        quizObsBuzzerKicker.textContent = quizGame.isReboundTurn ? 'REBOTE ABIERTO EN TELÉFONOS' : 'JUEGO ACTIVO EN VIVO';
+      }
+      if (quizObsBuzzerHeadline) {
+        quizObsBuzzerHeadline.textContent = quizGame.isReboundTurn
+          ? '¡LOS DEMÁS EQUIPOS PUEDEN PRESIONAR!'
+          : '¡PRESIONEN EL BOTÓN DE EMERGENCIA!';
+      }
+      if (quizObsTimerBox) quizObsTimerBox.classList.remove('is-visible');
+      if (quizObsTimerTrack) quizObsTimerTrack.classList.remove('is-visible');
+      quizObsBuzzerBanner.classList.add('is-visible');
+    } else if (quizGame.buzzerState === 'resolved' && roundWinTeam) {
+      quizObsBuzzerBanner.style.setProperty('--buzzer-accent', '#00ff66');
+      if (quizObsBuzzerIcon) quizObsBuzzerIcon.textContent = '✅';
+      if (quizObsBuzzerKicker) quizObsBuzzerKicker.textContent = 'RESPUESTA CORRECTA';
+      if (quizObsBuzzerHeadline) {
+        quizObsBuzzerHeadline.textContent = `+${quizGame.pointsPerQuestion || 10} PUNTOS PARA ${roundWinTeam.name}`;
+      }
+      if (quizObsTimerBox) quizObsTimerBox.classList.remove('is-visible');
+      if (quizObsTimerTrack) quizObsTimerTrack.classList.remove('is-visible');
+      quizObsBuzzerBanner.classList.add('is-visible');
+    } else if (quizGame.buzzerState === 'expired') {
+      quizObsBuzzerBanner.style.setProperty('--buzzer-accent', '#f97316');
+      if (quizObsBuzzerIcon) quizObsBuzzerIcon.textContent = '⏱️';
+      if (quizObsBuzzerKicker) quizObsBuzzerKicker.textContent = 'SIN RESPUESTA A TIEMPO';
+      if (quizObsBuzzerHeadline) quizObsBuzzerHeadline.textContent = 'TIEMPO AGOTADO EN ESTA PREGUNTA';
+      if (quizObsTimerBox) quizObsTimerBox.classList.remove('is-visible');
+      if (quizObsTimerTrack) quizObsTimerTrack.classList.remove('is-visible');
+      quizObsBuzzerBanner.classList.add('is-visible');
+    } else {
+      quizObsBuzzerBanner.classList.remove('is-visible');
+    }
+  }
+}
+
+// Reaccionar instantáneamente a eventos de Buzzer para reproducir sonidos de emergencia en OBS
+socket.on('quiz-buzzer-event', (evt) => {
+  if (!evt || evt.id === lastObsBuzzerEventId) return;
+  lastObsBuzzerEventId = evt.id;
+
+  if (evt.type === 'buzz') {
+    playQuizEmergencyBuzzerSound();
+    if (quizObsBuzzerBanner) {
+      quizObsBuzzerBanner.classList.remove('is-emergency-flash');
+      void quizObsBuzzerBanner.offsetWidth;
+      quizObsBuzzerBanner.classList.add('is-emergency-flash');
+    }
+  } else if (evt.type === 'rebound') {
+    playQuizReboundSound();
+    if (quizObsBuzzerBanner) {
+      quizObsBuzzerBanner.classList.remove('is-emergency-flash');
+      void quizObsBuzzerBanner.offsetWidth;
+      quizObsBuzzerBanner.classList.add('is-emergency-flash');
+    }
+  } else if (evt.type === 'all_expired') {
+    playQuizExpiredSound();
+  } else if (evt.type === 'winner') {
+    playQuizWinnerFanfareSound();
+  }
+});
+
+// Reloj suave de 10 segundos en OBS
+function tickObsQuizGameTimer() {
+  const qg = currentObsQuizGameState;
+  if (qg && qg.enabled && quizObsTimerDigits && quizObsTimerFill) {
+    const totalMs = Math.max(3, qg.turnDurationSec || 10) * 1000;
+    if (qg.buzzerState === 'answering' && qg.turnEndsAt) {
+      const remMs = Math.max(0, qg.turnEndsAt - Date.now());
+      quizObsTimerDigits.textContent = (remMs / 1000).toFixed(1);
+      const pct = Math.max(0, Math.min(100, (remMs / totalMs) * 100));
+      quizObsTimerFill.style.width = `${pct}%`;
+
+      if (remMs <= 3200 && remMs > 0) {
+        quizObsTimerDigits.classList.add('is-urgent');
+        const wholeSec = Math.ceil(remMs / 1000);
+        if (wholeSec !== lastObsTickSec) {
+          lastObsTickSec = wholeSec;
+          playQuizCountdownTickSound(true);
+        }
+      } else {
+        quizObsTimerDigits.classList.remove('is-urgent');
+        lastObsTickSec = null;
+      }
+    } else if (qg.buzzerState === 'paused' && typeof qg.pausedRemainingMs === 'number') {
+      quizObsTimerDigits.textContent = (qg.pausedRemainingMs / 1000).toFixed(1);
+      const pct = Math.max(0, Math.min(100, (qg.pausedRemainingMs / totalMs) * 100));
+      quizObsTimerFill.style.width = `${pct}%`;
+      quizObsTimerDigits.classList.remove('is-urgent');
+    } else {
+      lastObsTickSec = null;
+    }
+  }
+  requestAnimationFrame(tickObsQuizGameTimer);
+}
+requestAnimationFrame(tickObsQuizGameTimer);
 
 // ============================================================
 // REPRODUCTOR DE MÚSICA EN STREAM Y HUD DE NOTIFICACIÓN "SONANDO AHORA" (OBS)

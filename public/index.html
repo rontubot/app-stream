@@ -1225,6 +1225,146 @@
             </div>
           </div>
 
+          <!-- ============================================================
+               MODO JUEGO ACTIVO POR EQUIPOS + BOTÓN DE EMERGENCIA MÓVIL
+               ============================================================ -->
+          <div class="bg-gradient-to-br from-[#0e0a1a] via-[#091224] to-[#14090d] border border-red-500/45 rounded-xl p-4 sm:p-5 space-y-4 shadow-[0_0_24px_rgba(239,68,68,0.12)]">
+            <!-- Cabecera del Modo Juego Activo -->
+            <div class="flex flex-col xl:flex-row items-start xl:items-center justify-between gap-3 pb-3 border-b border-cyber-border/70">
+              <div class="flex items-start sm:items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-red-500/15 border border-red-500/60 flex items-center justify-center text-red-400 shrink-0">
+                  <i data-lucide="siren" class="w-5 h-5"></i>
+                </div>
+                <div>
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <h3 class="text-xs sm:text-sm font-chakra font-extrabold text-white uppercase tracking-wider">
+                      MODO JUEGO ACTIVO POR EQUIPOS • BOTÓN DE EMERGENCIA
+                    </h3>
+                    <span id="qg-status-badge" class="px-2 py-0.5 rounded bg-gray-800 text-gray-400 border border-gray-700 text-[10px] font-mono font-bold uppercase">
+                      DESACTIVADO
+                    </span>
+                  </div>
+                  <p class="text-[11px] text-gray-400">
+                    De 2 a 4 equipos (máx. 4 jugadores c/u). Al lanzar una pregunta se activa el botón en sus teléfonos, suena alarma en OBS y da 10s (con rebote al otro equipo). +10 pts por acierto, gana quien llegue a 100.
+                  </p>
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2 w-full xl:w-auto justify-end">
+                <button type="button" id="btn-qg-toggle-enabled" class="px-4 py-2 rounded-xl bg-cyber-card border border-red-500/50 hover:bg-red-500 hover:text-white text-red-300 font-chakra font-extrabold text-xs uppercase transition-all flex items-center gap-1.5 cursor-pointer">
+                  <i data-lucide="power" class="w-4 h-4"></i>
+                  <span id="text-qg-toggle-enabled">ACTIVAR JUEGO POR EQUIPOS</span>
+                </button>
+                <button type="button" id="btn-qg-reset-match" class="px-3 py-2 rounded-xl bg-cyber-card border border-cyber-border hover:border-amber-400 text-gray-300 hover:text-amber-300 font-chakra font-bold text-xs uppercase transition-all flex items-center gap-1.5 cursor-pointer" title="Reiniciar todos los marcadores a 0 puntos">
+                  <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                  <span>Reiniciar Puntos</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Enlace para Teléfonos + Configuración Rápida -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-3">
+              <!-- Enlace Móvil Copiable -->
+              <div class="lg:col-span-5 bg-black/50 border border-sky-500/35 rounded-xl p-3 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[11px] font-chakra font-bold text-sky-300 uppercase flex items-center gap-1.5">
+                    <i data-lucide="smartphone" class="w-3.5 h-3.5"></i>
+                    <span>Enlace Móvil para Jugadores</span>
+                  </span>
+                  <span id="qg-connected-players-count" class="text-[10px] font-mono text-cyber-green font-bold">0 jugadores conectados</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <input type="text" id="qg-mobile-link-input" readonly value="/buzzer" class="flex-1 bg-cyber-black border border-cyber-border rounded-lg px-2.5 py-1.5 text-xs font-mono text-amber-300 select-all focus:outline-none">
+                  <button type="button" id="btn-qg-copy-link" class="px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-black font-chakra font-extrabold text-[11px] uppercase transition-all flex items-center gap-1 cursor-pointer shrink-0">
+                    <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                    <span>Copiar</span>
+                  </button>
+                  <a id="link-qg-open-mobile" href="/buzzer" target="_blank" class="px-2.5 py-1.5 rounded-lg bg-cyber-card border border-cyber-border hover:border-sky-400 text-gray-200 text-[11px] font-chakra font-bold flex items-center gap-1 shrink-0" title="Abrir vista móvil en nueva pestaña">
+                    <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+                  </a>
+                </div>
+              </div>
+
+              <!-- Reglas de Partida -->
+              <div class="lg:col-span-7 bg-black/50 border border-cyber-border rounded-xl p-3 grid grid-cols-2 sm:grid-cols-5 gap-2.5 items-end">
+                <div class="space-y-1">
+                  <label class="text-[10px] font-chakra font-bold text-gray-400 uppercase block">Equipos (2-4)</label>
+                  <select id="qg-select-team-count" class="w-full bg-cyber-card border border-cyber-border focus:border-amber-400 rounded-lg px-2 py-1.5 text-xs text-white font-chakra font-bold cursor-pointer">
+                    <option value="2">2 Equipos</option>
+                    <option value="3">3 Equipos</option>
+                    <option value="4">4 Equipos</option>
+                  </select>
+                </div>
+                <div class="space-y-1">
+                  <label class="text-[10px] font-chakra font-bold text-gray-400 uppercase block">Pts / Pregunta</label>
+                  <input type="number" id="qg-input-points" min="1" max="100" value="10" class="w-full bg-cyber-card border border-cyber-border focus:border-amber-400 rounded-lg px-2 py-1.5 text-xs text-cyber-green font-mono font-bold">
+                </div>
+                <div class="space-y-1">
+                  <label class="text-[10px] font-chakra font-bold text-gray-400 uppercase block">Meta Ganar</label>
+                  <input type="number" id="qg-input-target" min="10" max="1000" step="10" value="100" class="w-full bg-cyber-card border border-cyber-border focus:border-amber-400 rounded-lg px-2 py-1.5 text-xs text-amber-300 font-mono font-bold">
+                </div>
+                <div class="space-y-1">
+                  <label class="text-[10px] font-chakra font-bold text-gray-400 uppercase block">Tiempo (Seg)</label>
+                  <input type="number" id="qg-input-seconds" min="3" max="60" value="10" class="w-full bg-cyber-card border border-cyber-border focus:border-amber-400 rounded-lg px-2 py-1.5 text-xs text-sky-300 font-mono font-bold">
+                </div>
+                <div class="space-y-1 col-span-2 sm:col-span-1">
+                  <label class="text-[10px] font-chakra font-bold text-gray-400 uppercase block">Rebote 3-4 Eq.</label>
+                  <select id="qg-select-rebound-mode" class="w-full bg-cyber-card border border-cyber-border focus:border-amber-400 rounded-lg px-2 py-1.5 text-[11px] text-white font-chakra font-bold cursor-pointer" title="Qué ocurre si un equipo falla o se le acaba el tiempo">
+                    <option value="auto_next">Auto Siguiente</option>
+                    <option value="open_buzzer">Botón Libre</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <!-- Consola en Vivo del Botón de Emergencia + Juez de Respuesta -->
+            <div id="qg-live-judge-panel" class="bg-black/70 border border-amber-400/40 rounded-xl p-3.5 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+              <div class="flex items-center gap-3 min-w-0">
+                <div id="qg-live-timer-box" class="w-16 h-14 rounded-xl bg-cyber-dark border-2 border-gray-700 flex flex-col items-center justify-center shrink-0">
+                  <span id="qg-live-timer-digits" class="font-chakra font-extrabold text-xl text-white leading-none">--</span>
+                  <span class="text-[9px] font-mono text-gray-400 uppercase">SEG</span>
+                </div>
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <span id="qg-live-buzzer-state-pill" class="px-2 py-0.5 rounded bg-gray-800 text-gray-300 text-[10px] font-mono font-bold uppercase">EN ESPERA</span>
+                    <label class="inline-flex items-center gap-1.5 text-[11px] text-gray-300 font-chakra cursor-pointer">
+                      <input type="checkbox" id="qg-check-show-scoreboard" checked class="accent-cyber-green cursor-pointer">
+                      <span>Marcador visible en OBS</span>
+                    </label>
+                  </div>
+                  <div id="qg-live-headline" class="text-sm sm:text-base font-chakra font-extrabold text-white uppercase truncate mt-0.5">
+                    Lanza una pregunta para activar el botón de emergencia
+                  </div>
+                </div>
+              </div>
+
+              <!-- Botones de Juicio del Host -->
+              <div class="flex flex-wrap items-center gap-2 shrink-0">
+                <button type="button" id="btn-qg-judge-correct" disabled class="px-3.5 py-2 rounded-xl bg-cyber-green hover:bg-emerald-400 disabled:opacity-35 disabled:cursor-not-allowed text-black font-chakra font-extrabold text-xs uppercase transition-all flex items-center gap-1.5 cursor-pointer shadow-[0_0_14px_rgba(0,255,102,0.3)]">
+                  <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+                  <span id="text-qg-judge-correct">CORRECTA (+10 PTS)</span>
+                </button>
+                <button type="button" id="btn-qg-judge-wrong" disabled class="px-3.5 py-2 rounded-xl bg-red-600 hover:bg-red-500 disabled:opacity-35 disabled:cursor-not-allowed text-white font-chakra font-extrabold text-xs uppercase transition-all flex items-center gap-1.5 cursor-pointer">
+                  <i data-lucide="x-circle" class="w-4 h-4"></i>
+                  <span>FALLÓ / PASAR (10s)</span>
+                </button>
+                <button type="button" id="btn-qg-toggle-pause" disabled class="px-3 py-2 rounded-xl bg-cyber-card border border-amber-400/50 hover:bg-amber-400/20 disabled:opacity-35 disabled:cursor-not-allowed text-amber-300 font-chakra font-bold text-xs uppercase transition-all flex items-center gap-1 cursor-pointer">
+                  <i data-lucide="pause" class="w-3.5 h-3.5"></i>
+                  <span id="text-qg-toggle-pause">Pausar</span>
+                </button>
+                <button type="button" id="btn-qg-arm-buzzer" class="px-3 py-2 rounded-xl bg-red-500/20 border border-red-500/60 hover:bg-red-500 hover:text-white text-red-300 font-chakra font-bold text-xs uppercase transition-all flex items-center gap-1 cursor-pointer" title="Activar o reiniciar el botón de emergencia para esta pregunta">
+                  <i data-lucide="bell-ring" class="w-3.5 h-3.5"></i>
+                  <span>Activar Botón</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Grid de Tarjetas de los Equipos Activos (2 a 4) -->
+            <div id="qg-teams-grid" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+              <!-- Renderizado dinámico desde admin.js -->
+            </div>
+          </div>
+
           <!-- CONTENEDOR PRINCIPAL: EDITOR DE PREGUNTA Y 4 OPCIONES (7 COLS) + BANCO & PREVIEW EN VIVO (5 COLS) -->
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
 
@@ -1267,20 +1407,31 @@
                 </div>
               </div>
 
-              <!-- Categoría / Encabezado Superior y Etapa -->
+              <!-- Categoría / Encabezado Superior, Sección y Etapa/Juego -->
               <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
-                <div class="sm:col-span-5 space-y-1">
+                <div class="sm:col-span-4 space-y-1">
                   <label class="text-[11px] font-chakra font-bold text-gray-300 uppercase flex items-center gap-1.5">
                     <i data-lucide="award" class="w-3.5 h-3.5 text-amber-400"></i>
                     <span>Encabezado / Ronda en OBS</span>
                   </label>
-                  <input type="text" id="quiz-input-category" value="ETAPA 1 • SELECCIÓN MÚLTIPLE" placeholder="Ej: ETAPA 1 • SELECCIÓN MÚLTIPLE" class="w-full bg-cyber-card border border-cyber-border focus:border-amber-400 rounded-lg px-3 py-2 text-xs text-amber-300 font-chakra font-bold uppercase tracking-wider focus:outline-none">
+                  <input type="text" id="quiz-input-category" value="ETAPA 1 • SELECCIÓN MÚLTIPLE" placeholder="Ej: JUEGOS • MINECRAFT" class="w-full bg-cyber-card border border-cyber-border focus:border-amber-400 rounded-lg px-3 py-2 text-xs text-amber-300 font-chakra font-bold uppercase tracking-wider focus:outline-none">
+                </div>
+
+                <div class="sm:col-span-2 space-y-1">
+                  <label class="text-[11px] font-chakra font-bold text-gray-300 uppercase flex items-center gap-1.5">
+                    <i data-lucide="folder" class="w-3.5 h-3.5 text-purple-400"></i>
+                    <span>Sección</span>
+                  </label>
+                  <select id="quiz-select-section" class="w-full bg-cyber-card border border-cyber-border focus:border-purple-400 rounded-lg px-2 py-2 text-xs text-purple-300 font-chakra font-bold uppercase focus:outline-none cursor-pointer">
+                    <option value="anime">Anime</option>
+                    <option value="juegos">Juegos</option>
+                  </select>
                 </div>
 
                 <div class="sm:col-span-3 space-y-1">
                   <label class="text-[11px] font-chakra font-bold text-gray-300 uppercase flex items-center gap-1.5">
                     <i data-lucide="layers" class="w-3.5 h-3.5 text-sky-400"></i>
-                    <span>Etapa del Banco</span>
+                    <span id="label-quiz-stage-select">Etapa / Juego</span>
                   </label>
                   <select id="quiz-select-stage" class="w-full bg-cyber-card border border-cyber-border focus:border-sky-400 rounded-lg px-2.5 py-2 text-xs text-sky-300 font-chakra font-bold uppercase focus:outline-none cursor-pointer">
                     <option value="etapa1">Etapa 1 (Selección)</option>
@@ -1291,12 +1442,12 @@
                 </div>
 
                 <!-- Selector Rápido de Respuesta Correcta -->
-                <div class="sm:col-span-4 space-y-1">
+                <div class="sm:col-span-3 space-y-1">
                   <label class="text-[11px] font-chakra font-bold text-cyber-green uppercase flex items-center gap-1.5">
                     <i data-lucide="check-circle" class="w-3.5 h-3.5 text-cyber-green"></i>
                     <span>Opción Correcta *</span>
                   </label>
-                  <select id="quiz-select-correct" class="w-full bg-cyber-card border-2 border-cyber-green/70 focus:border-cyber-green rounded-lg px-3 py-2 text-xs text-cyber-green font-chakra font-extrabold uppercase focus:outline-none cursor-pointer">
+                  <select id="quiz-select-correct" class="w-full bg-cyber-card border-2 border-cyber-green/70 focus:border-cyber-green rounded-lg px-2.5 py-2 text-xs text-cyber-green font-chakra font-extrabold uppercase focus:outline-none cursor-pointer">
                     <option value="A">✓ OPCIÓN A (Correcta)</option>
                     <option value="B">✓ OPCIÓN B (Correcta)</option>
                     <option value="C" id="quiz-select-correct-opt-C">✓ OPCIÓN C (Correcta)</option>
@@ -1486,7 +1637,7 @@
                 </div>
               </div>
 
-              <!-- Banco de Preguntas Guardadas (Con Filtros por Etapa y Navegación Rápida) -->
+              <!-- Banco de Preguntas Guardadas (Secciones: ANIME y JUEGOS) -->
               <div class="bg-cyber-black/60 border border-cyber-border rounded-xl p-4 space-y-3 flex-1">
                 <div class="flex items-center justify-between gap-2 pb-2 border-b border-cyber-border">
                   <h3 class="text-xs font-chakra font-bold text-white uppercase flex items-center gap-1.5">
@@ -1494,15 +1645,27 @@
                     <span>BANCO DE PREGUNTAS</span>
                   </h3>
                   <div class="flex items-center gap-2">
-                    <span id="quiz-bank-count-badge" class="text-[11px] font-mono text-amber-300 font-bold">30 guardadas</span>
-                    <button type="button" id="btn-quiz-restore-official" class="px-2 py-0.5 rounded bg-cyber-card border border-cyber-border hover:border-amber-400 text-[10px] font-mono text-gray-300 hover:text-amber-300 transition-all cursor-pointer" title="Restaurar las 30 preguntas oficiales de las 3 etapas">
+                    <span id="quiz-bank-count-badge" class="text-[11px] font-mono text-amber-300 font-bold">180 guardadas</span>
+                    <button type="button" id="btn-quiz-restore-official" class="px-2 py-0.5 rounded bg-cyber-card border border-cyber-border hover:border-amber-400 text-[10px] font-mono text-gray-300 hover:text-amber-300 transition-all cursor-pointer" title="Restaurar las preguntas oficiales de Anime (30) y Juegos (150)">
                       Restaurar Set
                     </button>
                   </div>
                 </div>
 
-                <!-- Filtros por Etapa (Etapa 1: Selección | Etapa 2: V/F | Etapa 3: Frases) -->
-                <div class="flex items-center gap-1.5 flex-wrap">
+                <!-- PESTAÑAS PRINCIPALES DE SECCIÓN: ANIME vs JUEGOS -->
+                <div class="grid grid-cols-2 gap-2">
+                  <button type="button" data-section-tab="anime" class="btn-quiz-section-tab py-2 px-3 rounded-xl bg-amber-400 text-black font-chakra font-extrabold text-xs uppercase transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_0_12px_rgba(251,191,36,0.28)]">
+                    <span>🎌 ANIME</span>
+                    <span id="count-section-anime" class="px-1.5 py-0.5 rounded bg-black/20 text-[10px] font-mono">30</span>
+                  </button>
+                  <button type="button" data-section-tab="juegos" class="btn-quiz-section-tab py-2 px-3 rounded-xl bg-cyber-card border border-cyber-border hover:border-cyber-green text-gray-200 font-chakra font-extrabold text-xs uppercase transition-all flex items-center justify-center gap-1.5 cursor-pointer">
+                    <span>🎮 JUEGOS</span>
+                    <span id="count-section-juegos" class="px-1.5 py-0.5 rounded bg-white/10 text-[10px] font-mono">150</span>
+                  </button>
+                </div>
+
+                <!-- Subfiltros para Sección ANIME -->
+                <div id="quiz-filters-anime" class="flex items-center gap-1.5 flex-wrap">
                   <button type="button" data-stage-filter="all" class="btn-quiz-stage-filter px-2.5 py-1 rounded-lg bg-amber-400 text-black font-chakra font-extrabold text-[10px] uppercase transition-all cursor-pointer">
                     Todas (30)
                   </button>
@@ -1517,14 +1680,43 @@
                   </button>
                 </div>
 
-                <!-- Botones Anterior / Siguiente Pregunta para Avanzar en Vivo -->
-                <div class="grid grid-cols-2 gap-2">
-                  <button type="button" id="btn-quiz-prev-question" class="py-1.5 px-3 rounded-lg bg-cyber-card border border-cyber-border hover:border-amber-400 text-gray-200 hover:text-amber-300 font-chakra font-bold text-[11px] uppercase transition-all flex items-center justify-center gap-1.5 cursor-pointer">
+                <!-- Subfiltros para Sección JUEGOS (Selector de 15 Juegos + Buscador) -->
+                <div id="quiz-filters-juegos" class="hidden space-y-2">
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <select id="quiz-juegos-game-filter" class="w-full bg-cyber-card border border-cyber-green/50 focus:border-cyber-green rounded-lg px-2.5 py-1.5 text-xs text-cyber-green font-chakra font-bold uppercase cursor-pointer">
+                      <option value="all">🎮 Todos los Juegos (150)</option>
+                      <option value="minecraft">⛏️ Minecraft (10)</option>
+                      <option value="fortnite">🚌 Fortnite (10)</option>
+                      <option value="free-fire">🔥 Free Fire (10)</option>
+                      <option value="lol">⚔️ League of Legends (10)</option>
+                      <option value="cod">🎯 Call of Duty (10)</option>
+                      <option value="assassins-creed">🦅 Assassin's Creed (10)</option>
+                      <option value="wow">🐉 World of Warcraft (10)</option>
+                      <option value="dota2">🛡️ Dota 2 (10)</option>
+                      <option value="overwatch">⚡ Overwatch (10)</option>
+                      <option value="gtavi">🌴 Grand Theft Auto VI (10)</option>
+                      <option value="warcraft">🪓 Warcraft (saga clásica) (10)</option>
+                      <option value="among-us">🚨 Among Us (10)</option>
+                      <option value="hearthstone">🃏 Hearthstone (10)</option>
+                      <option value="diablo">😈 Diablo (10)</option>
+                      <option value="final-fantasy">✨ Final Fantasy (10)</option>
+                    </select>
+                    <input type="text" id="quiz-juegos-search" placeholder="Buscar pregunta o juego..." class="w-full bg-cyber-card border border-cyber-border focus:border-cyber-green rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none">
+                  </div>
+                </div>
+
+                <!-- Botones Anterior / Aleatoria / Siguiente Pregunta para Avanzar en Vivo -->
+                <div class="grid grid-cols-3 gap-1.5">
+                  <button type="button" id="btn-quiz-prev-question" class="py-1.5 px-2 rounded-lg bg-cyber-card border border-cyber-border hover:border-amber-400 text-gray-200 hover:text-amber-300 font-chakra font-bold text-[11px] uppercase transition-all flex items-center justify-center gap-1 cursor-pointer">
                     <i data-lucide="chevron-left" class="w-3.5 h-3.5"></i>
-                    <span>Pregunta Anterior</span>
+                    <span>Anterior</span>
                   </button>
-                  <button type="button" id="btn-quiz-next-question" class="py-1.5 px-3 rounded-lg bg-amber-400/15 border border-amber-400/50 hover:bg-amber-400 hover:text-black text-amber-300 font-chakra font-extrabold text-[11px] uppercase transition-all flex items-center justify-center gap-1.5 cursor-pointer">
-                    <span>Siguiente Pregunta</span>
+                  <button type="button" id="btn-quiz-random-question" class="py-1.5 px-2 rounded-lg bg-cyber-green/15 border border-cyber-green/50 hover:bg-cyber-green hover:text-black text-cyber-green font-chakra font-extrabold text-[11px] uppercase transition-all flex items-center justify-center gap-1 cursor-pointer" title="Lanzar una pregunta aleatoria sin repetir de la sección actual">
+                    <i data-lucide="shuffle" class="w-3.5 h-3.5"></i>
+                    <span>Aleatoria</span>
+                  </button>
+                  <button type="button" id="btn-quiz-next-question" class="py-1.5 px-2 rounded-lg bg-amber-400/15 border border-amber-400/50 hover:bg-amber-400 hover:text-black text-amber-300 font-chakra font-extrabold text-[11px] uppercase transition-all flex items-center justify-center gap-1 cursor-pointer">
+                    <span>Siguiente</span>
                     <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
                   </button>
                 </div>
@@ -2180,17 +2372,24 @@
 
           <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
             
-            <!-- Selector de Voz Real del Sistema -->
+            <!-- Selector de Voz Real del Bot (Masculino y Femenino) -->
             <div class="md:col-span-6 space-y-2">
               <label class="text-xs font-chakra font-bold text-gray-200 flex items-center gap-2">
                 <i data-lucide="mic" class="w-4 h-4 text-purple-400"></i>
-                <span>Voz Instalada en el Sistema / Navegador:</span>
+                <span>Voz del Bot TTS (Masculino / Femenino):</span>
               </label>
               <select id="select-tts-voice" class="w-full bg-cyber-dark border border-cyber-border hover:border-purple-400 rounded-lg px-3 py-2 text-xs text-white font-rajdhani font-bold focus:outline-none focus:border-purple-400 transition-colors">
-                <option value="">Detectando voces del sistema...</option>
+                <optgroup label="🎙️ Voces Masculinas">
+                  <option value="es-ES-AlvaroNeural">🎩 Masculino — Álvaro (España • Locutor)</option>
+                  <option value="es-AR-TomasNeural">🇦🇷 Masculino — Tomás (Argentina)</option>
+                </optgroup>
+                <optgroup label="🎙️ Voces Femeninas">
+                  <option value="es-AR-ElenaNeural">🇦🇷 Femenino — Elena (Argentina)</option>
+                  <option value="es-MX-DaliaNeural">🇲🇽 Femenino — Dalia (Latino)</option>
+                </optgroup>
               </select>
               <p class="text-[11px] text-gray-400 font-mono" id="voice-detected-count">
-                Detectando voces en español...
+                4 voces neuronales reales (2 Masculinas • 2 Femeninas)
               </p>
             </div>
 
@@ -2809,11 +3008,11 @@
                       CONVERTIDOR YOUTUBE A MP3
                     </h3>
                     <span class="px-2 py-0.5 rounded bg-red-500/20 text-red-300 border border-red-500/40 text-[9px] font-mono font-extrabold uppercase">
-                      DIRECTO A PLAYLIST
+                      VIDEO O PLAYLIST COMPLETA
                     </span>
                   </div>
                   <p class="text-[11px] text-gray-400">
-                    Pega un link de YouTube: descarga el tema, extrae su portada y lo sube directo a tu playlist
+                    Pega un link de video o playlist completa de YouTube: te muestra los temas y los descarga todos
                   </p>
                 </div>
               </div>
@@ -2825,12 +3024,12 @@
                 <label class="text-[11px] font-chakra font-bold text-gray-300 uppercase flex items-center justify-between gap-1">
                   <span class="flex items-center gap-1.5">
                     <i data-lucide="link" class="w-3.5 h-3.5 text-red-400"></i>
-                    <span>Link del Video / Canción de YouTube *</span>
+                    <span>Link de Video o Playlist de YouTube *</span>
                   </span>
-                  <span class="text-[10px] font-mono text-gray-400">youtube.com o youtu.be</span>
+                  <span class="text-[10px] font-mono text-gray-400">watch?v=... o playlist?list=...</span>
                 </label>
                 <div class="flex items-center gap-2">
-                  <input type="url" id="input-music-youtube-url" placeholder="https://www.youtube.com/watch?v=... o https://youtu.be/..." class="flex-1 min-w-0 bg-cyber-dark border border-cyber-border focus:border-cyber-green rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-white font-mono focus:outline-none transition-colors">
+                  <input type="url" id="input-music-youtube-url" placeholder="https://www.youtube.com/playlist?list=... o https://youtu.be/..." class="flex-1 min-w-0 bg-cyber-dark border border-cyber-border focus:border-cyber-green rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-white font-mono focus:outline-none transition-colors">
                   <button type="button" id="btn-music-youtube-paste" class="px-3 py-2.5 rounded-xl bg-cyber-dark border border-cyber-border hover:border-cyber-green text-gray-300 hover:text-cyber-green text-xs font-chakra font-bold transition-all cursor-pointer shrink-0 flex items-center gap-1" title="Pegar link desde el portapapeles">
                     <i data-lucide="clipboard-paste" class="w-4 h-4"></i>
                     <span class="hidden sm:inline">Pegar</span>
@@ -2838,8 +3037,14 @@
                 </div>
               </div>
 
-              <!-- Vista Previa Rápida Automática al Pegar un Link de YouTube -->
-              <div id="music-youtube-preview-card" class="hidden bg-black/45 border border-cyber-green/40 rounded-xl p-3 flex items-center gap-3">
+              <!-- Indicador mientras analiza un link de YouTube / Playlist -->
+              <div id="music-youtube-preview-loading" class="hidden bg-black/45 border border-amber-500/40 rounded-xl p-3 items-center gap-2.5 text-xs font-mono text-amber-300">
+                <span class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping shrink-0"></span>
+                <span>Analizando enlace de YouTube y obteniendo lista de temas...</span>
+              </div>
+
+              <!-- Vista Previa Rápida Automática (VIDEO INDIVIDUAL) -->
+              <div id="music-youtube-preview-card" class="hidden bg-black/45 border border-cyber-green/40 rounded-xl p-3 items-center gap-3">
                 <div class="w-14 h-14 rounded-lg border border-cyber-green/60 overflow-hidden bg-black shrink-0">
                   <img id="music-youtube-preview-thumb" src="/assets/music-default-cover.svg" alt="YouTube Cover" class="w-full h-full object-cover">
                 </div>
@@ -2856,9 +3061,66 @@
                 </div>
               </div>
 
+              <!-- Vista Previa de PLAYLIST COMPLETA (Lista de temas a descargar) -->
+              <div id="music-youtube-playlist-card" class="hidden bg-black/50 border border-cyber-green/50 rounded-xl p-3 space-y-2.5">
+                <div class="flex items-center gap-3 pb-2 border-b border-cyber-border/70">
+                  <div class="w-14 h-14 rounded-lg border border-cyber-green/60 overflow-hidden bg-black shrink-0">
+                    <img id="music-youtube-playlist-thumb" src="/assets/music-default-cover.svg" alt="Playlist Cover" class="w-full h-full object-cover">
+                  </div>
+                  <div class="min-w-0 flex-1 space-y-0.5">
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                      <span class="px-1.5 py-0.5 rounded bg-cyber-green/20 text-cyber-green text-[9px] font-mono font-extrabold uppercase">
+                        📋 PLAYLIST DETECTADA
+                      </span>
+                      <span id="music-youtube-playlist-count-badge" class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[9px] font-mono font-bold uppercase">
+                        0 TEMAS
+                      </span>
+                    </div>
+                    <p id="music-youtube-playlist-title" class="text-xs sm:text-sm font-rajdhani font-extrabold text-white truncate">
+                      Playlist de YouTube
+                    </p>
+                    <p id="music-youtube-playlist-channel" class="text-[10px] font-mono text-gray-400 truncate">
+                      Canal
+                    </p>
+                  </div>
+                </div>
+
+                <!-- Opción para crear una nueva playlist con el nombre de YouTube -->
+                <div class="bg-cyber-dark/80 border border-cyber-border rounded-lg p-2.5 space-y-2">
+                  <label class="flex items-center gap-2 text-[11px] font-chakra font-bold text-cyber-green cursor-pointer select-none">
+                    <input type="checkbox" id="check-youtube-create-new-playlist" checked class="accent-[#00ff66] w-3.5 h-3.5 cursor-pointer">
+                    <span>Crear nueva playlist con este nombre</span>
+                  </label>
+                  <input
+                    type="text"
+                    id="input-youtube-new-playlist-name"
+                    placeholder="Nombre de la nueva playlist..."
+                    class="w-full bg-black/50 border border-cyber-border focus:border-cyber-green rounded-lg px-2.5 py-1.5 text-xs text-white font-rajdhani font-bold focus:outline-none"
+                  >
+                </div>
+
+                <!-- Controles de selección de temas -->
+                <div class="flex items-center justify-between gap-2 text-[10px] font-mono">
+                  <span id="music-youtube-playlist-selected-count" class="text-gray-300 font-bold">
+                    0 temas seleccionados para descargar
+                  </span>
+                  <div class="flex items-center gap-1.5">
+                    <button type="button" id="btn-youtube-pl-select-all" class="px-2 py-0.5 rounded bg-cyber-dark border border-cyber-border hover:border-cyber-green text-gray-300 hover:text-cyber-green cursor-pointer transition-colors">
+                      Todos
+                    </button>
+                    <button type="button" id="btn-youtube-pl-select-none" class="px-2 py-0.5 rounded bg-cyber-dark border border-cyber-border hover:border-red-400 text-gray-300 hover:text-red-300 cursor-pointer transition-colors">
+                      Ninguno
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Lista scrolleable con cada tema que se va a descargar -->
+                <div id="music-youtube-playlist-items" class="max-h-60 overflow-y-auto space-y-1.5 pr-1"></div>
+              </div>
+
               <!-- Campos opcionales para personalizar Nombre / Artista + Playlist destino -->
               <div class="bg-black/35 border border-cyber-border rounded-xl p-3 space-y-2.5">
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div id="music-youtube-single-fields" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div class="space-y-1">
                     <label class="text-[10px] font-chakra font-bold text-gray-400 uppercase block">Nombre de la Canción (Opcional)</label>
                     <input type="text" id="input-music-youtube-title" placeholder="Se autodetecta de YouTube..." class="w-full bg-cyber-dark border border-cyber-border focus:border-cyber-green rounded-lg px-2.5 py-1.5 text-xs text-white font-rajdhani font-bold focus:outline-none">
@@ -2869,7 +3131,7 @@
                   </div>
                 </div>
 
-                <div class="pt-1.5 border-t border-cyber-border/50 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
+                <div id="music-youtube-target-playlist-row" class="pt-1.5 border-t border-cyber-border/50 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
                   <label class="text-[11px] font-chakra font-bold text-gray-300 uppercase flex items-center gap-1.5 shrink-0">
                     <i data-lucide="list-plus" class="w-3.5 h-3.5 text-cyber-green"></i>
                     <span>Agregar a Playlist:</span>
@@ -2886,9 +3148,15 @@
                   <span id="music-youtube-status-text" class="text-cyber-green font-bold truncate flex items-center gap-1.5">
                     ⏳ Descargando y convirtiendo audio de YouTube...
                   </span>
+                  <div class="flex items-center gap-2 shrink-0">
+                    <span id="music-youtube-status-counter" class="text-[11px] text-amber-300 font-bold"></span>
+                    <button type="button" id="btn-cancel-youtube-batch" class="hidden px-2 py-0.5 rounded bg-red-600/25 hover:bg-red-600 border border-red-500/50 text-red-300 hover:text-white text-[10px] font-chakra font-bold uppercase cursor-pointer transition-colors">
+                      Cancelar
+                    </button>
+                  </div>
                 </div>
                 <div class="w-full h-1.5 bg-black rounded-full overflow-hidden">
-                  <div class="h-full bg-gradient-to-r from-red-500 via-amber-400 to-cyber-green animate-pulse w-full"></div>
+                  <div id="music-youtube-progress-bar" class="h-full bg-gradient-to-r from-red-500 via-amber-400 to-cyber-green transition-all duration-300 w-full animate-pulse"></div>
                 </div>
               </div>
 

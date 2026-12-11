@@ -4,6 +4,7 @@ const { Server } = require('socket.io');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
+const { DEFAULT_GAMES_QUESTIONS, GAMES_CATALOG } = require('./data/default_games_questions');
 let Pool;
 try {
   Pool = require('pg').Pool;
@@ -332,7 +333,9 @@ let liveState = {
   quiz: {
     isVisible: false,
     questionId: 'etapa1-q1',
+    section: 'anime', // 'anime' | 'juegos'
     stage: 'etapa1',
+    game: '',
     type: 'multiple', // 'multiple' (4 opciones A,B,C,D) | 'boolean' (Verdadero o Falso)
     category: 'ETAPA 1 • SELECCIÓN MÚLTIPLE (PREGUNTA 1 DE 10)',
     question: '¿Cuántas puertas abre Rock Lee en su enfrentamiento contra Gaara en Naruto clásico?',
@@ -347,6 +350,35 @@ let liveState = {
     explanation: 'Rock Lee llega hasta la quinta de las ocho puertas internas para ejecutar el Loto Inverso. Esto ocurre durante el episodio 50 de Naruto clásico.',
     showCorrect: false,
     shownAt: null,
+    updatedAt: null
+  },
+  quizGame: {
+    enabled: false,
+    showScoreboardOnObs: true,
+    teamCount: 2, // 2 a 4 equipos
+    maxPlayersPerTeam: 4,
+    pointsPerQuestion: 10,
+    targetScore: 100,
+    turnDurationSec: 10,
+    reboundMode: 'auto_next', // 'auto_next' | 'open_buzzer'
+    buzzerState: 'idle', // 'idle' | 'armed' | 'answering' | 'paused' | 'resolved' | 'expired'
+    activeTurnTeamId: null,
+    buzzedByPlayer: null,
+    buzzedAt: null,
+    turnEndsAt: null,
+    pausedRemainingMs: null,
+    isReboundTurn: false,
+    lockedOutTeamIds: [],
+    roundWinnerTeamId: null,
+    winnerTeamId: null,
+    playedQuestionIds: [],
+    lastEvent: null,
+    teams: [
+      { id: 'team-1', name: 'EQUIPO ROJO', color: '#ef4444', score: 0, players: [] },
+      { id: 'team-2', name: 'EQUIPO AZUL', color: '#38bdf8', score: 0, players: [] },
+      { id: 'team-3', name: 'EQUIPO AMARILLO', color: '#fbbf24', score: 0, players: [] },
+      { id: 'team-4', name: 'EQUIPO VERDE', color: '#00ff66', score: 0, players: [] }
+    ],
     updatedAt: null
   },
   music: {
@@ -599,7 +631,9 @@ function loadSettings() {
       if (data.quiz && typeof data.quiz === 'object') {
         if (typeof data.quiz.isVisible === 'boolean') liveState.quiz.isVisible = data.quiz.isVisible;
         if (typeof data.quiz.questionId === 'string') liveState.quiz.questionId = data.quiz.questionId;
+        if (data.quiz.section === 'anime' || data.quiz.section === 'juegos') liveState.quiz.section = data.quiz.section;
         if (typeof data.quiz.stage === 'string') liveState.quiz.stage = data.quiz.stage;
+        if (typeof data.quiz.game === 'string') liveState.quiz.game = data.quiz.game;
         if (data.quiz.type === 'boolean' || data.quiz.type === 'multiple') liveState.quiz.type = data.quiz.type;
         if (typeof data.quiz.category === 'string') liveState.quiz.category = data.quiz.category;
         if (typeof data.quiz.question === 'string') liveState.quiz.question = data.quiz.question;
@@ -620,6 +654,44 @@ function loadSettings() {
         }
         if (typeof data.quiz.showCorrect === 'boolean') {
           liveState.quiz.showCorrect = data.quiz.showCorrect;
+        }
+      }
+      if (data.quizGame && typeof data.quizGame === 'object') {
+        if (typeof data.quizGame.enabled === 'boolean') liveState.quizGame.enabled = data.quizGame.enabled;
+        if (typeof data.quizGame.showScoreboardOnObs === 'boolean') liveState.quizGame.showScoreboardOnObs = data.quizGame.showScoreboardOnObs;
+        if (typeof data.quizGame.teamCount === 'number') {
+          liveState.quizGame.teamCount = Math.max(2, Math.min(4, Math.round(data.quizGame.teamCount)));
+        }
+        if (typeof data.quizGame.maxPlayersPerTeam === 'number') {
+          liveState.quizGame.maxPlayersPerTeam = Math.max(1, Math.min(8, Math.round(data.quizGame.maxPlayersPerTeam)));
+        }
+        if (typeof data.quizGame.pointsPerQuestion === 'number') {
+          liveState.quizGame.pointsPerQuestion = Math.max(1, Math.min(100, Math.round(data.quizGame.pointsPerQuestion)));
+        }
+        if (typeof data.quizGame.targetScore === 'number') {
+          liveState.quizGame.targetScore = Math.max(10, Math.min(1000, Math.round(data.quizGame.targetScore)));
+        }
+        if (typeof data.quizGame.turnDurationSec === 'number') {
+          liveState.quizGame.turnDurationSec = Math.max(3, Math.min(60, Math.round(data.quizGame.turnDurationSec)));
+        }
+        if (data.quizGame.reboundMode === 'auto_next' || data.quizGame.reboundMode === 'open_buzzer') {
+          liveState.quizGame.reboundMode = data.quizGame.reboundMode;
+        }
+        if (Array.isArray(data.quizGame.teams)) {
+          liveState.quizGame.teams.forEach((defTeam, idx) => {
+            const saved = data.quizGame.teams.find(t => t && t.id === defTeam.id) || data.quizGame.teams[idx];
+            if (saved) {
+              if (typeof saved.name === 'string' && saved.name.trim()) defTeam.name = saved.name.trim().slice(0, 32);
+              if (typeof saved.color === 'string' && saved.color.trim()) defTeam.color = saved.color.trim();
+              if (typeof saved.score === 'number' && !isNaN(saved.score)) defTeam.score = Math.max(0, Math.round(saved.score));
+            }
+          });
+        }
+        if (typeof data.quizGame.winnerTeamId === 'string' || data.quizGame.winnerTeamId === null) {
+          liveState.quizGame.winnerTeamId = data.quizGame.winnerTeamId;
+        }
+        if (Array.isArray(data.quizGame.playedQuestionIds)) {
+          liveState.quizGame.playedQuestionIds = data.quizGame.playedQuestionIds.filter(id => typeof id === 'string').slice(-300);
         }
       }
       if (data.music && typeof data.music === 'object') {
@@ -701,7 +773,9 @@ function getSettingsPayload() {
     quiz: {
       isVisible: !!liveState.quiz.isVisible,
       questionId: liveState.quiz.questionId || null,
+      section: liveState.quiz.section === 'juegos' ? 'juegos' : 'anime',
       stage: liveState.quiz.stage || 'etapa1',
+      game: liveState.quiz.game || '',
       type: liveState.quiz.type === 'boolean' ? 'boolean' : 'multiple',
       category: liveState.quiz.category || '¿QUIÉN QUIERE SER MILLONARIO? • BIRRAVERDE',
       question: liveState.quiz.question || '',
@@ -717,6 +791,24 @@ function getSettingsPayload() {
       showCorrect: !!liveState.quiz.showCorrect,
       shownAt: liveState.quiz.shownAt || null,
       updatedAt: liveState.quiz.updatedAt || null
+    },
+    quizGame: {
+      enabled: !!liveState.quizGame.enabled,
+      showScoreboardOnObs: liveState.quizGame.showScoreboardOnObs !== false,
+      teamCount: Math.max(2, Math.min(4, liveState.quizGame.teamCount || 2)),
+      maxPlayersPerTeam: Math.max(1, Math.min(8, liveState.quizGame.maxPlayersPerTeam || 4)),
+      pointsPerQuestion: Math.max(1, liveState.quizGame.pointsPerQuestion || 10),
+      targetScore: Math.max(10, liveState.quizGame.targetScore || 100),
+      turnDurationSec: Math.max(3, liveState.quizGame.turnDurationSec || 10),
+      reboundMode: liveState.quizGame.reboundMode === 'open_buzzer' ? 'open_buzzer' : 'auto_next',
+      winnerTeamId: liveState.quizGame.winnerTeamId || null,
+      playedQuestionIds: Array.isArray(liveState.quizGame.playedQuestionIds) ? liveState.quizGame.playedQuestionIds : [],
+      teams: liveState.quizGame.teams.map(t => ({
+        id: t.id,
+        name: t.name,
+        color: t.color,
+        score: t.score || 0
+      }))
     },
     music: {
       activePlaylistId: liveState.music.activePlaylistId || 'playlist-default',
@@ -1311,24 +1403,55 @@ function ensureOfficialQuestionsInList(list) {
     ? list.filter(q => q && q.id !== 'quiz-default-1' && q.id !== 'quiz-default-2')
     : [];
   const existingMap = new Map();
-  cleanList.forEach(q => existingMap.set(q.id, q));
-
   let addedOrUpdated = false;
+
   if (Array.isArray(list) && list.some(q => q && (q.id === 'quiz-default-1' || q.id === 'quiz-default-2'))) {
     addedOrUpdated = true;
   }
 
+  // Asegurar que todas las preguntas existentes tengan su propiedad `section` ('anime' | 'juegos')
+  const gameStagesSet = new Set(GAMES_CATALOG.map(g => g.id));
+  cleanList.forEach(q => {
+    if (!q.section) {
+      q.section = (gameStagesSet.has(q.stage) || String(q.id || '').startsWith('juegos-')) ? 'juegos' : 'anime';
+      addedOrUpdated = true;
+    }
+    existingMap.set(q.id, q);
+  });
+
+  // 1. Asegurar las 30 preguntas oficiales de ANIME (Etapas 1, 2 y 3)
   DEFAULT_OFFICIAL_QUESTIONS.forEach(defQ => {
+    const withSection = { ...defQ, section: 'anime' };
     const existing = existingMap.get(defQ.id);
     if (!existing) {
-      cleanList.push({ ...defQ });
+      cleanList.push(withSection);
+      existingMap.set(defQ.id, withSection);
       addedOrUpdated = true;
     } else if (defQ.stage === 'etapa3' && (existing.type !== 'boolean' || existing.options?.A !== 'NARUTO' || existing.options?.B !== 'FILÓSOFO' || existing.question !== defQ.question)) {
       const idx = cleanList.findIndex(item => item.id === defQ.id);
       if (idx !== -1) {
-        cleanList[idx] = { ...defQ };
+        cleanList[idx] = withSection;
+        existingMap.set(defQ.id, withSection);
         addedOrUpdated = true;
       }
+    } else if (existing.section !== 'anime') {
+      existing.section = 'anime';
+      addedOrUpdated = true;
+    }
+  });
+
+  // 2. Asegurar las 150 preguntas oficiales de JUEGOS (Trivia Geek - 15 juegos x 10 preguntas)
+  DEFAULT_GAMES_QUESTIONS.forEach(defG => {
+    const existing = existingMap.get(defG.id);
+    if (!existing) {
+      const copy = { ...defG, options: { ...defG.options } };
+      cleanList.push(copy);
+      existingMap.set(defG.id, copy);
+      addedOrUpdated = true;
+    } else if (existing.section !== 'juegos' || !existing.game) {
+      existing.section = 'juegos';
+      existing.game = defG.game;
+      addedOrUpdated = true;
     }
   });
 
@@ -1349,7 +1472,211 @@ function loadQuestions() {
   } catch (err) {
     console.error('Error al cargar questions:', err);
   }
-  return DEFAULT_OFFICIAL_QUESTIONS.map(q => ({ ...q }));
+  return ensureOfficialQuestionsInList([]).list;
+}
+
+// ============================================================
+// MOTOR DE JUEGO ACTIVO POR EQUIPOS Y BOTÓN DE EMERGENCIA (BUZZER)
+// Soporta 2 a 4 equipos de hasta 4 jugadores cada uno, 10s por turno,
+// rebote al otro equipo si expira o falla, +10 pts por acierto, gana el primero en llegar a 100.
+// ============================================================
+let quizTurnTimeoutHandle = null;
+
+function clearQuizTurnTimer() {
+  if (quizTurnTimeoutHandle) {
+    clearTimeout(quizTurnTimeoutHandle);
+    quizTurnTimeoutHandle = null;
+  }
+}
+
+function getActiveQuizTeams() {
+  const count = Math.max(2, Math.min(4, liveState.quizGame.teamCount || 2));
+  return liveState.quizGame.teams.slice(0, count);
+}
+
+function getQuizTeamById(teamId) {
+  return getActiveQuizTeams().find(t => t.id === teamId) || null;
+}
+
+function emitQuizBuzzerEvent(evtPayload) {
+  const eventObj = {
+    id: `qe-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    ts: Date.now(),
+    ...evtPayload
+  };
+  liveState.quizGame.lastEvent = eventObj;
+  liveState.quizGame.updatedAt = Date.now();
+  io.emit('quiz-buzzer-event', eventObj);
+  io.emit('state-update', liveState);
+}
+
+function armQuizBuzzerForCurrentQuestion(options = {}) {
+  clearQuizTurnTimer();
+  const qg = liveState.quizGame;
+  if (!qg.enabled || qg.winnerTeamId) return;
+  qg.buzzerState = 'armed';
+  qg.activeTurnTeamId = null;
+  qg.buzzedByPlayer = null;
+  qg.buzzedAt = null;
+  qg.turnEndsAt = null;
+  qg.pausedRemainingMs = null;
+  qg.isReboundTurn = !!options.isRebound;
+  if (!options.keepLockouts) {
+    qg.lockedOutTeamIds = [];
+  }
+  qg.roundWinnerTeamId = null;
+  qg.updatedAt = Date.now();
+  emitQuizBuzzerEvent({
+    type: options.isRebound ? 'rebound_armed' : 'armed',
+    message: options.isRebound
+      ? '¡REBOTE ABIERTO! LOS DEMÁS EQUIPOS PUEDEN PRESIONAR EL BOTÓN'
+      : '¡BOTÓN DE EMERGENCIA ACTIVO! ¡PRESIONEN PARA RESPONDER!'
+  });
+}
+
+function startQuizTeamTurn(teamId, playerName, isRebound = false, customDurationMs = null) {
+  clearQuizTurnTimer();
+  const team = getQuizTeamById(teamId);
+  if (!team) return false;
+
+  const qg = liveState.quizGame;
+  const durationMs = typeof customDurationMs === 'number' && customDurationMs > 200
+    ? customDurationMs
+    : (Math.max(3, qg.turnDurationSec || 10) * 1000);
+
+  qg.buzzerState = 'answering';
+  qg.activeTurnTeamId = team.id;
+  qg.buzzedByPlayer = playerName || (isRebound ? 'Turno de Rebote' : team.name);
+  qg.buzzedAt = Date.now();
+  qg.turnEndsAt = Date.now() + durationMs;
+  qg.pausedRemainingMs = null;
+  qg.isReboundTurn = !!isRebound;
+  qg.updatedAt = Date.now();
+
+  emitQuizBuzzerEvent({
+    type: isRebound ? 'rebound' : 'buzz',
+    teamId: team.id,
+    teamName: team.name,
+    teamColor: team.color,
+    playerName: qg.buzzedByPlayer,
+    durationSec: Math.ceil(durationMs / 1000),
+    message: isRebound
+      ? `¡TIEMPO AGOTADO! TURNO DE REBOTE (${Math.ceil(durationMs / 1000)}s) PARA ${team.name}`
+      : `🚨 ¡${team.name} PRESIONÓ EL BOTÓN! (${qg.buzzedByPlayer})`
+  });
+
+  quizTurnTimeoutHandle = setTimeout(() => {
+    quizTurnTimeoutHandle = null;
+    if (liveState.quizGame.buzzerState === 'answering' && liveState.quizGame.activeTurnTeamId === team.id) {
+      handleQuizTurnFailed(team.id, 'timeout');
+    }
+  }, durationMs);
+
+  return true;
+}
+
+function handleQuizTurnFailed(teamId, reason = 'wrong') {
+  clearQuizTurnTimer();
+  const qg = liveState.quizGame;
+  const failedTeam = getQuizTeamById(teamId);
+  if (teamId && !qg.lockedOutTeamIds.includes(teamId)) {
+    qg.lockedOutTeamIds.push(teamId);
+  }
+
+  const activeTeams = getActiveQuizTeams();
+  const remainingTeams = activeTeams.filter(t => !qg.lockedOutTeamIds.includes(t.id));
+
+  if (remainingTeams.length === 0) {
+    qg.buzzerState = 'expired';
+    qg.activeTurnTeamId = null;
+    qg.buzzedByPlayer = null;
+    qg.turnEndsAt = null;
+    qg.pausedRemainingMs = null;
+    qg.updatedAt = Date.now();
+    emitQuizBuzzerEvent({
+      type: 'all_expired',
+      teamId: failedTeam ? failedTeam.id : null,
+      teamName: failedTeam ? failedTeam.name : '',
+      reason,
+      message: reason === 'timeout'
+        ? '⏱️ ¡TIEMPO AGOTADO! NINGÚN EQUIPO RESPONDIÓ A TIEMPO'
+        : '❌ NINGÚN EQUIPO ACERTÓ ESTA PREGUNTA'
+    });
+    return;
+  }
+
+  // Si solo queda 1 equipo disponible (ej. partida de 2 equipos) O el modo es 'auto_next',
+  // pasar automáticamente los 10 segundos al siguiente equipo elegible.
+  if (remainingTeams.length === 1 || qg.reboundMode === 'auto_next') {
+    const failedIdx = activeTeams.findIndex(t => t.id === teamId);
+    let nextTeam = remainingTeams[0];
+    if (failedIdx !== -1) {
+      for (let offset = 1; offset <= activeTeams.length; offset++) {
+        const candidate = activeTeams[(failedIdx + offset) % activeTeams.length];
+        if (!qg.lockedOutTeamIds.includes(candidate.id)) {
+          nextTeam = candidate;
+          break;
+        }
+      }
+    }
+    startQuizTeamTurn(nextTeam.id, reason === 'timeout' ? 'Tiempo agotado • Rebote' : 'Respuesta incorrecta • Rebote', true);
+    return;
+  }
+
+  // Modo 'open_buzzer' con 2+ equipos restantes: re-armar el botón solo para los demás equipos
+  armQuizBuzzerForCurrentQuestion({ isRebound: true, keepLockouts: true });
+}
+
+function awardQuizPointsToTeam(teamId) {
+  clearQuizTurnTimer();
+  const qg = liveState.quizGame;
+  const team = getQuizTeamById(teamId);
+  if (!team) return null;
+
+  const pts = Math.max(1, qg.pointsPerQuestion || 10);
+  team.score = (team.score || 0) + pts;
+  qg.buzzerState = 'resolved';
+  qg.roundWinnerTeamId = team.id;
+  qg.activeTurnTeamId = team.id;
+  qg.turnEndsAt = null;
+  qg.pausedRemainingMs = null;
+
+  // Revelar también la respuesta correcta en el HUD de OBS
+  liveState.quiz.showCorrect = true;
+  liveState.quiz.updatedAt = Date.now();
+
+  const isChampion = team.score >= (qg.targetScore || 100);
+  if (isChampion) {
+    qg.winnerTeamId = team.id;
+  }
+
+  saveSettings();
+  emitQuizBuzzerEvent({
+    type: isChampion ? 'winner' : 'correct',
+    teamId: team.id,
+    teamName: team.name,
+    teamColor: team.color,
+    pointsAwarded: pts,
+    newScore: team.score,
+    message: isChampion
+      ? `🏆 ¡${team.name} LLEGA A ${team.score} PTS Y GANA EL JUEGO!`
+      : `✅ ¡CORRECTA! +${pts} PTS PARA ${team.name} (${team.score}/${qg.targetScore})`
+  });
+  io.emit('quiz-correct-revealed', {
+    correctOption: liveState.quiz.correctOption,
+    selectedOption: liveState.quiz.selectedOption
+  });
+  return { team, isChampion };
+}
+
+function removePlayerFromAllQuizTeams(playerId) {
+  let removed = false;
+  liveState.quizGame.teams.forEach(t => {
+    const before = t.players.length;
+    t.players = t.players.filter(p => p.id !== playerId);
+    if (t.players.length !== before) removed = true;
+  });
+  return removed;
 }
 
 function saveQuestions(questionsList, persistDb = true) {
@@ -2645,12 +2972,19 @@ app.get('/api/questions', async (req, res) => {
   res.json(questions);
 });
 
+app.get('/api/quiz/games-catalog', (req, res) => {
+  res.json(GAMES_CATALOG);
+});
+
 app.post('/api/questions', requireAuth, (req, res) => {
   const body = req.body || {};
   const qType = body.type === 'boolean' ? 'boolean' : 'multiple';
+  const qSection = body.section === 'juegos' ? 'juegos' : 'anime';
   const newQ = {
     id: body.id || `quiz-${Date.now()}`,
-    stage: String(body.stage || (qType === 'boolean' ? 'etapa2' : 'etapa1')).trim(),
+    section: qSection,
+    stage: String(body.stage || (qSection === 'juegos' ? 'minecraft' : (qType === 'boolean' ? 'etapa2' : 'etapa1'))).trim(),
+    game: String(body.game || '').trim(),
     type: qType,
     category: String(body.category || '¿QUIÉN QUIERE SER MILLONARIO? • BIRRAVERDE').trim(),
     question: String(body.question || '').trim(),
@@ -2675,9 +3009,12 @@ app.put('/api/questions/:id', requireAuth, (req, res) => {
   const body = req.body || {};
   const idx = questions.findIndex(q => q.id === id);
   const qType = body.type === 'boolean' ? 'boolean' : 'multiple';
+  const qSection = body.section === 'juegos' ? 'juegos' : 'anime';
   const updatedQ = {
     id,
-    stage: String(body.stage || (qType === 'boolean' ? 'etapa2' : 'etapa1')).trim(),
+    section: qSection,
+    stage: String(body.stage || (qSection === 'juegos' ? 'minecraft' : (qType === 'boolean' ? 'etapa2' : 'etapa1'))).trim(),
+    game: String(body.game || '').trim(),
     type: qType,
     category: String(body.category || '¿QUIÉN QUIERE SER MILLONARIO? • BIRRAVERDE').trim(),
     question: String(body.question || '').trim(),
@@ -2861,6 +3198,317 @@ function extractYouTubeVideoId(rawUrl) {
 
   const match = str.match(/(?:v=|youtu\.be\/|\/embed\/|\/shorts\/|\/v\/)([a-zA-Z0-9_-]{11})/);
   return match ? match[1] : null;
+}
+
+function extractYouTubePlaylistId(rawUrl) {
+  const str = String(rawUrl || '').trim();
+  if (!str) return null;
+
+  try {
+    const parsed = new URL(str.startsWith('http') ? str : `https://${str}`);
+    const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
+    if (host.endsWith('youtube.com') || host.endsWith('youtube-nocookie.com') || host === 'youtu.be') {
+      const listParam = parsed.searchParams.get('list');
+      if (listParam && /^[a-zA-Z0-9_-]{10,}$/.test(listParam)) {
+        return listParam;
+      }
+    }
+  } catch (e) {}
+
+  const match = str.match(/[?&]list=([a-zA-Z0-9_-]{10,})/);
+  return match ? match[1] : null;
+}
+
+function parseYouTubeDurationText(rawDur) {
+  if (typeof rawDur === 'number' && Number.isFinite(rawDur)) return Math.max(0, Math.round(rawDur));
+  const str = String(rawDur || '').trim();
+  if (!str) return 0;
+  if (/^\d+$/.test(str)) return Number(str);
+  const parts = str.split(':').map(n => Number(n));
+  if (parts.some(n => !Number.isFinite(n))) return 0;
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  return 0;
+}
+
+function extractTextFromYtNode(node) {
+  if (!node) return '';
+  if (typeof node === 'string') return node.trim();
+  if (typeof node.simpleText === 'string') return node.simpleText.trim();
+  if (Array.isArray(node.runs)) {
+    return node.runs.map(r => (r && typeof r.text === 'string' ? r.text : '')).join('').trim();
+  }
+  if (typeof node.content === 'string') return node.content.trim();
+  return '';
+}
+
+function collectYouTubePlaylistDataFromTree(rootObj, resultState) {
+  if (!rootObj || typeof rootObj !== 'object') return;
+  const stack = [rootObj];
+  let visited = 0;
+
+  while (stack.length > 0 && visited < 40000) {
+    const node = stack.pop();
+    visited++;
+    if (!node || typeof node !== 'object') continue;
+
+    if (Array.isArray(node)) {
+      for (let i = node.length - 1; i >= 0; i--) {
+        if (node[i] && typeof node[i] === 'object') stack.push(node[i]);
+      }
+      continue;
+    }
+
+    // Título / Autor de la playlist
+    if (!resultState.playlistTitle) {
+      if (node.playlistMetadataRenderer && node.playlistMetadataRenderer.title) {
+        resultState.playlistTitle = String(node.playlistMetadataRenderer.title).trim();
+      } else if (node.playlistHeaderRenderer && node.playlistHeaderRenderer.title) {
+        resultState.playlistTitle = extractTextFromYtNode(node.playlistHeaderRenderer.title);
+      } else if (node.pageHeaderRenderer && node.pageHeaderRenderer.pageTitle) {
+        resultState.playlistTitle = String(node.pageHeaderRenderer.pageTitle).trim();
+      }
+    }
+    if (!resultState.channelTitle) {
+      if (node.playlistHeaderRenderer && node.playlistHeaderRenderer.ownerText) {
+        resultState.channelTitle = extractTextFromYtNode(node.playlistHeaderRenderer.ownerText);
+      }
+    }
+
+    // Video de playlist estándar (playlistVideoRenderer o playlistPanelVideoRenderer)
+    const renderer = node.playlistVideoRenderer || node.playlistPanelVideoRenderer;
+    if (renderer && renderer.videoId && /^[a-zA-Z0-9_-]{11}$/.test(renderer.videoId)) {
+      const vid = renderer.videoId;
+      if (!resultState.seenIds.has(vid)) {
+        const rawTitle = extractTextFromYtNode(renderer.title);
+        const rawAuthor = extractTextFromYtNode(renderer.shortBylineText) || extractTextFromYtNode(renderer.longBylineText) || resultState.channelTitle || 'YouTube Music';
+        const lowerTitle = rawTitle.toLowerCase();
+        const isUnavailable = !rawTitle || lowerTitle === '[deleted video]' || lowerTitle === '[private video]' || lowerTitle === '[video eliminado]' || lowerTitle === '[video privado]';
+        if (!isUnavailable) {
+          resultState.seenIds.add(vid);
+          const parsed = parseCleanYouTubeTitleAndArtist(rawTitle, rawAuthor);
+          const duration = parseYouTubeDurationText(renderer.lengthSeconds || extractTextFromYtNode(renderer.lengthText));
+          const thumbs = renderer.thumbnail && Array.isArray(renderer.thumbnail.thumbnails) ? renderer.thumbnail.thumbnails : [];
+          const bestThumb = thumbs.length > 0 ? thumbs[thumbs.length - 1].url : `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`;
+          resultState.items.push({
+            videoId: vid,
+            title: parsed.title,
+            artist: parsed.artist,
+            rawTitle,
+            rawAuthor,
+            duration,
+            thumbnailUrl: bestThumb || `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`
+          });
+        }
+      }
+    }
+
+    // Token de continuación para playlists con más de 100 temas o paginadas
+    if (node.continuationItemRenderer && node.continuationItemRenderer.continuationEndpoint) {
+      const token = node.continuationItemRenderer.continuationEndpoint?.continuationCommand?.token;
+      if (token && !resultState.seenTokens.has(token)) {
+        resultState.seenTokens.add(token);
+        resultState.nextTokens.push(token);
+      }
+    }
+
+    const keys = Object.keys(node);
+    for (let i = keys.length - 1; i >= 0; i--) {
+      const val = node[keys[i]];
+      if (val && typeof val === 'object') {
+        stack.push(val);
+      }
+    }
+  }
+}
+
+async function fetchYouTubePlaylistViaInnertube(playlistId, maxItems = 100) {
+  const browseId = playlistId.startsWith('VL') ? playlistId : `VL${playlistId}`;
+  const state = {
+    playlistTitle: '',
+    channelTitle: '',
+    items: [],
+    seenIds: new Set(),
+    seenTokens: new Set(),
+    nextTokens: []
+  };
+
+  const clientContext = {
+    client: {
+      clientName: 'WEB',
+      clientVersion: '2.20250201.00.00',
+      hl: 'es',
+      gl: 'AR'
+    }
+  };
+
+  const postBrowse = async (bodyObj) => {
+    const res = await fetch('https://www.youtube.com/youtubei/v1/browse?prettyPrint=false', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        'Origin': 'https://www.youtube.com',
+        'Referer': `https://www.youtube.com/playlist?list=${playlistId}`
+      },
+      body: JSON.stringify({ context: clientContext, ...bodyObj }),
+      signal: AbortSignal.timeout(12000)
+    });
+    if (!res.ok) throw new Error(`Innertube browse HTTP ${res.status}`);
+    return res.json();
+  };
+
+  const initialData = await postBrowse({ browseId });
+  collectYouTubePlaylistDataFromTree(initialData, state);
+
+  // Seguir hasta 2 páginas de continuación si la playlist tiene muchos temas
+  let pageCount = 0;
+  while (state.nextTokens.length > 0 && state.items.length < maxItems && pageCount < 2) {
+    const token = state.nextTokens.shift();
+    pageCount++;
+    try {
+      const nextData = await postBrowse({ continuation: token });
+      collectYouTubePlaylistDataFromTree(nextData, state);
+    } catch (e) {
+      break;
+    }
+  }
+
+  if (state.items.length === 0) return null;
+  return {
+    playlistId,
+    playlistTitle: state.playlistTitle || 'Playlist de YouTube',
+    channelTitle: state.channelTitle || 'YouTube',
+    thumbnailUrl: state.items[0]?.thumbnailUrl || '',
+    items: state.items.slice(0, maxItems)
+  };
+}
+
+async function fetchYouTubePlaylistViaHtml(playlistId, maxItems = 100) {
+  const res = await fetch(`https://www.youtube.com/playlist?list=${encodeURIComponent(playlistId)}&hl=es`, {
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
+      'Cookie': 'SOCS=CAI'
+    },
+    signal: AbortSignal.timeout(12000)
+  });
+  if (!res.ok) throw new Error(`Playlist HTML HTTP ${res.status}`);
+  const html = await res.text();
+
+  const markerMatch = html.match(/(?:var\s+ytInitialData|window\["ytInitialData"\])\s*=\s*(\{[\s\S]*?\});\s*(?:<\/script>|var\s|window\[)/);
+  if (!markerMatch || !markerMatch[1]) return null;
+
+  const initialData = JSON.parse(markerMatch[1]);
+  const state = {
+    playlistTitle: '',
+    channelTitle: '',
+    items: [],
+    seenIds: new Set(),
+    seenTokens: new Set(),
+    nextTokens: []
+  };
+  collectYouTubePlaylistDataFromTree(initialData, state);
+
+  if (state.items.length === 0) return null;
+  return {
+    playlistId,
+    playlistTitle: state.playlistTitle || 'Playlist de YouTube',
+    channelTitle: state.channelTitle || 'YouTube',
+    thumbnailUrl: state.items[0]?.thumbnailUrl || '',
+    items: state.items.slice(0, maxItems)
+  };
+}
+
+async function fetchYouTubePlaylistViaYtDlp(rawUrl, playlistId, maxItems = 100) {
+  const binPath = await ensureYtDlpBinary();
+  if (!binPath) return null;
+
+  const { execFile } = require('child_process');
+  const targetUrl = playlistId
+    ? `https://www.youtube.com/playlist?list=${playlistId}`
+    : rawUrl;
+
+  const stdout = await new Promise((resolve, reject) => {
+    execFile(
+      binPath,
+      [
+        '--flat-playlist',
+        '--dump-single-json',
+        '--no-warnings',
+        '--playlist-end', String(maxItems),
+        targetUrl
+      ],
+      { timeout: 25000, maxBuffer: 15 * 1024 * 1024 },
+      (err, out) => {
+        if (err) return reject(err);
+        resolve(out);
+      }
+    );
+  });
+
+  const data = JSON.parse(stdout);
+  const entries = Array.isArray(data.entries) ? data.entries : [];
+  const seen = new Set();
+  const items = [];
+
+  for (const entry of entries) {
+    if (!entry) continue;
+    const vid = entry.id || extractYouTubeVideoId(entry.url || '');
+    if (!vid || !/^[a-zA-Z0-9_-]{11}$/.test(vid) || seen.has(vid)) continue;
+    const rawTitle = String(entry.title || '').trim();
+    const lower = rawTitle.toLowerCase();
+    if (!rawTitle || lower === '[deleted video]' || lower === '[private video]') continue;
+    seen.add(vid);
+    const rawAuthor = String(entry.uploader || entry.channel || data.uploader || 'YouTube Music').trim();
+    const parsed = parseCleanYouTubeTitleAndArtist(rawTitle, rawAuthor);
+    items.push({
+      videoId: vid,
+      title: parsed.title,
+      artist: parsed.artist,
+      rawTitle,
+      rawAuthor,
+      duration: parseYouTubeDurationText(entry.duration),
+      thumbnailUrl: (Array.isArray(entry.thumbnails) && entry.thumbnails.length > 0)
+        ? entry.thumbnails[entry.thumbnails.length - 1].url
+        : `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`
+    });
+    if (items.length >= maxItems) break;
+  }
+
+  if (items.length === 0) return null;
+  return {
+    playlistId: playlistId || data.id || '',
+    playlistTitle: String(data.title || 'Playlist de YouTube').trim(),
+    channelTitle: String(data.uploader || data.channel || 'YouTube').trim(),
+    thumbnailUrl: items[0]?.thumbnailUrl || '',
+    items
+  };
+}
+
+async function fetchYouTubePlaylistInfo(rawUrl, playlistId, maxItems = 100) {
+  try {
+    const viaInnertube = await fetchYouTubePlaylistViaInnertube(playlistId, maxItems);
+    if (viaInnertube && viaInnertube.items.length > 0) return viaInnertube;
+  } catch (e) {
+    console.warn('[YouTube Playlist] Innertube browse falló:', e.message);
+  }
+
+  try {
+    const viaHtml = await fetchYouTubePlaylistViaHtml(playlistId, maxItems);
+    if (viaHtml && viaHtml.items.length > 0) return viaHtml;
+  } catch (e) {
+    console.warn('[YouTube Playlist] HTML scrape falló:', e.message);
+  }
+
+  try {
+    const viaYtDlp = await fetchYouTubePlaylistViaYtDlp(rawUrl, playlistId, maxItems);
+    if (viaYtDlp && viaYtDlp.items.length > 0) return viaYtDlp;
+  } catch (e) {
+    console.warn('[YouTube Playlist] yt-dlp flat-playlist falló:', e.message);
+  }
+
+  return null;
 }
 
 function parseCleanYouTubeTitleAndArtist(rawTitle, rawChannel) {
@@ -3400,35 +4048,99 @@ async function downloadYouTubeAudioMultiEngine(videoId) {
   return null;
 }
 
-// Endpoint rápido para previsualizar título, artista y miniatura al pegar un link de YouTube
+// Endpoint rápido para previsualizar video individual O playlist completa al pegar un link de YouTube
 app.get('/api/music/youtube-info', requireAuth, async (req, res) => {
   try {
-    const videoId = extractYouTubeVideoId(req.query.url || '');
+    const rawUrl = String(req.query.url || '').trim();
+    const playlistId = extractYouTubePlaylistId(rawUrl);
+    const videoId = extractYouTubeVideoId(rawUrl);
+
+    // 1. Si el enlace contiene una playlist (ej. /playlist?list=... o watch?v=...&list=...)
+    if (playlistId) {
+      const plInfo = await fetchYouTubePlaylistInfo(rawUrl, playlistId, 100);
+      if (plInfo && Array.isArray(plInfo.items) && plInfo.items.length > 0) {
+        const existingYtIds = new Set(
+          (musicData.tracks || []).map(t => t && t.youtubeId).filter(Boolean)
+        );
+        const enrichedItems = plInfo.items.map(item => ({
+          ...item,
+          alreadyInLibrary: existingYtIds.has(item.videoId)
+        }));
+
+        return res.json({
+          success: true,
+          isPlaylist: true,
+          playlistId: plInfo.playlistId,
+          playlistTitle: plInfo.playlistTitle,
+          channelTitle: plInfo.channelTitle,
+          thumbnailUrl: plInfo.thumbnailUrl,
+          totalCount: enrichedItems.length,
+          videoId: videoId || null,
+          items: enrichedItems
+        });
+      }
+
+      // Si el link era únicamente /playlist?list=... y no pudo leerse (ej. playlist privada)
+      if (!videoId) {
+        return res.status(404).json({
+          error: 'No se pudieron obtener los temas de esta playlist (verificá que sea pública o no listada).'
+        });
+      }
+    }
+
+    // 2. Enlace de video individual
     if (!videoId) {
       return res.status(400).json({ error: 'Link de YouTube no válido' });
     }
     const meta = await fetchYouTubeVideoMetadata(videoId);
     res.json({
       success: true,
+      isPlaylist: false,
       videoId,
       title: meta.title,
       artist: meta.artist,
       thumbnailUrl: meta.thumbnailUrl
     });
   } catch (err) {
-    res.status(500).json({ error: 'No se pudo obtener información del video' });
+    console.warn('[YouTube Info] Error obteniendo metadatos:', err.message);
+    res.status(500).json({ error: 'No se pudo obtener información del enlace de YouTube' });
   }
 });
 
 // Endpoint principal: recibe un link de YouTube, descarga el audio + portada, lo guarda en la BD y lo agrega a la playlist
 app.post('/api/music/youtube', requireAuth, async (req, res) => {
   try {
-    const { youtubeUrl, playlistId, customTitle, customArtist } = req.body || {};
+    const { youtubeUrl, playlistId, customTitle, customArtist, reuseExisting } = req.body || {};
     const videoId = extractYouTubeVideoId(youtubeUrl);
     if (!videoId) {
       return res.status(400).json({
         error: 'El link de YouTube no es válido. Pega un enlace como https://www.youtube.com/watch?v=... o https://youtu.be/...'
       });
+    }
+
+    const targetPlaylistId = playlistId || liveState.music.activePlaylistId || 'playlist-default';
+
+    // Si el tema ya existe en la biblioteca (útil al importar playlists), vincularlo al instante sin re-descargar
+    if (reuseExisting) {
+      const existingTrack = (musicData.tracks || []).find(t => t && t.youtubeId === videoId);
+      if (existingTrack) {
+        musicData.playlists.forEach(pl => {
+          if (pl.id === targetPlaylistId || (targetPlaylistId === '__all__' && pl.id === 'playlist-default')) {
+            if (!pl.trackIds.includes(existingTrack.id)) {
+              pl.trackIds.push(existingTrack.id);
+              pl.updatedAt = Date.now();
+            }
+          }
+        });
+        saveMusicData(musicData);
+        io.emit('music-data-updated', musicData);
+        return res.json({
+          success: true,
+          reused: true,
+          track: existingTrack,
+          engine: 'library-cache'
+        });
+      }
     }
 
     console.log(`[YouTube MP3] Iniciando descarga para videoId=${videoId}...`);
@@ -3496,7 +4208,6 @@ app.post('/api/music/youtube', requireAuth, async (req, res) => {
 
     musicData.tracks.push(newTrack);
 
-    const targetPlaylistId = playlistId || liveState.music.activePlaylistId || 'playlist-default';
     musicData.playlists.forEach(pl => {
       if (pl.id === targetPlaylistId || (targetPlaylistId === '__all__' && pl.id === 'playlist-default')) {
         if (!pl.trackIds.includes(newTrack.id)) {
@@ -3541,6 +4252,11 @@ app.get(['/multicam', '/overlay-multicam'], (req, res) => {
 
 app.get(['/guest', '/call', '/join', '/invitado'], (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'guest.html'));
+});
+
+// Ruta pública adaptada para teléfonos: Botón de Emergencia / Juego Activo por Equipos
+app.get(['/buzzer', '/jugar', '/trivia', '/equipos'], (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'buzzer.html'));
 });
 
 app.get('/api/multicam/state', (req, res) => {
@@ -3832,7 +4548,9 @@ io.on('connection', async (socket) => {
     if (!isAuthorized()) return;
     if (data && typeof data === 'object') {
       if (typeof data.questionId === 'string') liveState.quiz.questionId = data.questionId;
+      if (data.section === 'anime' || data.section === 'juegos') liveState.quiz.section = data.section;
       if (typeof data.stage === 'string') liveState.quiz.stage = data.stage;
+      if (typeof data.game === 'string') liveState.quiz.game = data.game;
       if (data.type === 'boolean' || data.type === 'multiple') liveState.quiz.type = data.type;
       if (typeof data.category === 'string') liveState.quiz.category = data.category.trim();
       if (typeof data.question === 'string') liveState.quiz.question = data.question.trim();
@@ -3865,9 +4583,19 @@ io.on('connection', async (socket) => {
     liveState.quiz.isVisible = true;
     liveState.quiz.shownAt = Date.now();
     liveState.quiz.updatedAt = Date.now();
-    saveSettings();
-    io.emit('state-update', liveState);
-    if (typeof callback === 'function') callback({ success: true, quiz: liveState.quiz });
+
+    // Si el Modo Juego Activo está encendido y aún no hay ganador, armar el botón de emergencia automáticamente
+    if (liveState.quizGame.enabled && !liveState.quizGame.winnerTeamId) {
+      if (liveState.quiz.questionId && !liveState.quizGame.playedQuestionIds.includes(liveState.quiz.questionId)) {
+        liveState.quizGame.playedQuestionIds.push(liveState.quiz.questionId);
+      }
+      armQuizBuzzerForCurrentQuestion({ isRebound: false, keepLockouts: false });
+      saveSettings();
+    } else {
+      saveSettings();
+      io.emit('state-update', liveState);
+    }
+    if (typeof callback === 'function') callback({ success: true, quiz: liveState.quiz, quizGame: liveState.quizGame });
   });
 
   socket.on('quiz-hide-hud', (data, callback) => {
@@ -3875,6 +4603,14 @@ io.on('connection', async (socket) => {
     if (!isAuthorized()) return;
     liveState.quiz.isVisible = false;
     liveState.quiz.updatedAt = Date.now();
+    if (liveState.quizGame.enabled) {
+      clearQuizTurnTimer();
+      liveState.quizGame.buzzerState = 'idle';
+      liveState.quizGame.activeTurnTeamId = null;
+      liveState.quizGame.turnEndsAt = null;
+      liveState.quizGame.pausedRemainingMs = null;
+      liveState.quizGame.updatedAt = Date.now();
+    }
     saveSettings();
     io.emit('state-update', liveState);
     if (typeof cb === 'function') cb({ success: true, quiz: liveState.quiz });
@@ -3884,7 +4620,9 @@ io.on('connection', async (socket) => {
     if (!isAuthorized()) return;
     if (data && typeof data === 'object') {
       if (typeof data.questionId === 'string') liveState.quiz.questionId = data.questionId;
+      if (data.section === 'anime' || data.section === 'juegos') liveState.quiz.section = data.section;
       if (typeof data.stage === 'string') liveState.quiz.stage = data.stage;
+      if (typeof data.game === 'string') liveState.quiz.game = data.game;
       if (data.type === 'boolean' || data.type === 'multiple') liveState.quiz.type = data.type;
       if (typeof data.category === 'string') liveState.quiz.category = data.category.trim();
       if (typeof data.question === 'string') liveState.quiz.question = data.question.trim();
@@ -3931,6 +4669,12 @@ io.on('connection', async (socket) => {
     if (data && data.ensureVisible === true) {
       liveState.quiz.isVisible = true;
     }
+    if (nextShow && liveState.quizGame.enabled) {
+      clearQuizTurnTimer();
+      liveState.quizGame.buzzerState = 'resolved';
+      liveState.quizGame.turnEndsAt = null;
+      liveState.quizGame.pausedRemainingMs = null;
+    }
     liveState.quiz.updatedAt = Date.now();
     saveSettings();
     io.emit('state-update', liveState);
@@ -3957,9 +4701,12 @@ io.on('connection', async (socket) => {
   socket.on('save-question', (qData, callback) => {
     if (!isAuthorized() || !qData) return;
     const qType = qData.type === 'boolean' ? 'boolean' : 'multiple';
+    const qSection = qData.section === 'juegos' ? 'juegos' : 'anime';
     const cleanQ = {
       id: qData.id || `quiz-${Date.now()}`,
-      stage: String(qData.stage || (qType === 'boolean' ? 'etapa2' : 'etapa1')).trim(),
+      section: qSection,
+      stage: String(qData.stage || (qSection === 'juegos' ? 'minecraft' : (qType === 'boolean' ? 'etapa2' : 'etapa1'))).trim(),
+      game: String(qData.game || '').trim(),
       type: qType,
       category: String(qData.category || '¿QUIÉN QUIERE SER MILLONARIO? • BIRRAVERDE').trim(),
       question: String(qData.question || '').trim(),
@@ -4001,6 +4748,306 @@ io.on('connection', async (socket) => {
     saveQuestions(questions);
     io.emit('questions-updated', questions);
     if (typeof callback === 'function') callback({ success: true, id });
+  });
+
+  // ============================================================
+  // 5.b.3.b. MODO JUEGO ACTIVO POR EQUIPOS + BOTÓN DE EMERGENCIA (ADMIN Y JUGADORES MÓVILES)
+  // ============================================================
+  socket.on('quiz-game-config', (cfg, callback) => {
+    if (!isAuthorized() || !cfg || typeof cfg !== 'object') return;
+    const qg = liveState.quizGame;
+    const wasEnabled = qg.enabled;
+
+    if (typeof cfg.enabled === 'boolean') qg.enabled = cfg.enabled;
+    if (typeof cfg.showScoreboardOnObs === 'boolean') qg.showScoreboardOnObs = cfg.showScoreboardOnObs;
+    if (typeof cfg.teamCount === 'number') {
+      qg.teamCount = Math.max(2, Math.min(4, Math.round(cfg.teamCount)));
+      // Si se redujo el número de equipos, limpiar jugadores de equipos inactivos
+      qg.teams.slice(qg.teamCount).forEach(t => { t.players = []; });
+    }
+    if (typeof cfg.maxPlayersPerTeam === 'number') {
+      qg.maxPlayersPerTeam = Math.max(1, Math.min(8, Math.round(cfg.maxPlayersPerTeam)));
+    }
+    if (typeof cfg.pointsPerQuestion === 'number') {
+      qg.pointsPerQuestion = Math.max(1, Math.min(100, Math.round(cfg.pointsPerQuestion)));
+    }
+    if (typeof cfg.targetScore === 'number') {
+      qg.targetScore = Math.max(10, Math.min(1000, Math.round(cfg.targetScore)));
+    }
+    if (typeof cfg.turnDurationSec === 'number') {
+      qg.turnDurationSec = Math.max(3, Math.min(60, Math.round(cfg.turnDurationSec)));
+    }
+    if (cfg.reboundMode === 'auto_next' || cfg.reboundMode === 'open_buzzer') {
+      qg.reboundMode = cfg.reboundMode;
+    }
+    if (Array.isArray(cfg.teams)) {
+      cfg.teams.forEach(tCfg => {
+        if (!tCfg || !tCfg.id) return;
+        const target = qg.teams.find(t => t.id === tCfg.id);
+        if (!target) return;
+        if (typeof tCfg.name === 'string' && tCfg.name.trim()) {
+          target.name = tCfg.name.trim().slice(0, 32);
+        }
+        if (typeof tCfg.color === 'string' && tCfg.color.trim()) {
+          target.color = tCfg.color.trim();
+        }
+      });
+    }
+
+    if (!qg.enabled && wasEnabled) {
+      clearQuizTurnTimer();
+      qg.buzzerState = 'idle';
+      qg.activeTurnTeamId = null;
+      qg.turnEndsAt = null;
+      qg.pausedRemainingMs = null;
+    } else if (qg.enabled && !wasEnabled && liveState.quiz.isVisible && !liveState.quiz.showCorrect && !qg.winnerTeamId) {
+      armQuizBuzzerForCurrentQuestion({ isRebound: false, keepLockouts: false });
+      saveSettings();
+      if (typeof callback === 'function') callback({ success: true, quizGame: qg });
+      return;
+    }
+
+    qg.updatedAt = Date.now();
+    saveSettings();
+    io.emit('state-update', liveState);
+    if (typeof callback === 'function') callback({ success: true, quizGame: qg });
+  });
+
+  socket.on('quiz-game-arm', (options, callback) => {
+    const cb = typeof options === 'function' ? options : callback;
+    if (!isAuthorized()) return;
+    if (!liveState.quizGame.enabled) {
+      liveState.quizGame.enabled = true;
+    }
+    liveState.quizGame.winnerTeamId = null;
+    armQuizBuzzerForCurrentQuestion({
+      isRebound: !!(options && options.isRebound),
+      keepLockouts: !!(options && options.keepLockouts)
+    });
+    saveSettings();
+    if (typeof cb === 'function') cb({ success: true, quizGame: liveState.quizGame });
+  });
+
+  socket.on('quiz-game-disarm', (callback) => {
+    if (!isAuthorized()) return;
+    clearQuizTurnTimer();
+    const qg = liveState.quizGame;
+    qg.buzzerState = 'idle';
+    qg.activeTurnTeamId = null;
+    qg.buzzedByPlayer = null;
+    qg.turnEndsAt = null;
+    qg.pausedRemainingMs = null;
+    qg.updatedAt = Date.now();
+    io.emit('state-update', liveState);
+    if (typeof callback === 'function') callback({ success: true, quizGame: qg });
+  });
+
+  socket.on('quiz-game-award', (data, callback) => {
+    if (!isAuthorized()) return;
+    const teamId = (data && data.teamId) || liveState.quizGame.activeTurnTeamId;
+    if (!teamId) {
+      if (typeof callback === 'function') callback({ success: false, error: 'No hay equipo seleccionado' });
+      return;
+    }
+    const result = awardQuizPointsToTeam(teamId);
+    if (typeof callback === 'function') callback({ success: !!result, ...result, quizGame: liveState.quizGame });
+  });
+
+  socket.on('quiz-game-wrong', (data, callback) => {
+    const cb = typeof data === 'function' ? data : callback;
+    if (!isAuthorized()) return;
+    const teamId = (data && data.teamId) || liveState.quizGame.activeTurnTeamId;
+    if (!teamId) {
+      if (typeof cb === 'function') cb({ success: false, error: 'Ningún equipo en turno' });
+      return;
+    }
+    handleQuizTurnFailed(teamId, 'wrong');
+    if (typeof cb === 'function') cb({ success: true, quizGame: liveState.quizGame });
+  });
+
+  socket.on('quiz-game-toggle-pause', (callback) => {
+    if (!isAuthorized()) return;
+    const qg = liveState.quizGame;
+    if (qg.buzzerState === 'answering' && qg.turnEndsAt) {
+      const remaining = Math.max(500, qg.turnEndsAt - Date.now());
+      clearQuizTurnTimer();
+      qg.buzzerState = 'paused';
+      qg.pausedRemainingMs = remaining;
+      qg.turnEndsAt = null;
+      qg.updatedAt = Date.now();
+      io.emit('state-update', liveState);
+      if (typeof callback === 'function') callback({ success: true, paused: true, remainingMs: remaining });
+    } else if (qg.buzzerState === 'paused' && qg.activeTurnTeamId) {
+      const remaining = Math.max(1000, qg.pausedRemainingMs || (qg.turnDurationSec * 1000));
+      startQuizTeamTurn(qg.activeTurnTeamId, qg.buzzedByPlayer, qg.isReboundTurn, remaining);
+      if (typeof callback === 'function') callback({ success: true, paused: false, remainingMs: remaining });
+    } else {
+      if (typeof callback === 'function') callback({ success: false });
+    }
+  });
+
+  socket.on('quiz-game-manual-buzz', (data, callback) => {
+    if (!isAuthorized() || !data || !data.teamId) return;
+    if (!liveState.quizGame.enabled) liveState.quizGame.enabled = true;
+    const ok = startQuizTeamTurn(data.teamId, 'Turno asignado por Host', false);
+    if (typeof callback === 'function') callback({ success: ok, quizGame: liveState.quizGame });
+  });
+
+  socket.on('quiz-game-adjust-score', (data, callback) => {
+    if (!isAuthorized() || !data || !data.teamId) return;
+    const team = liveState.quizGame.teams.find(t => t.id === data.teamId);
+    if (!team) return;
+    if (typeof data.score === 'number') {
+      team.score = Math.max(0, Math.round(data.score));
+    } else if (typeof data.delta === 'number') {
+      team.score = Math.max(0, (team.score || 0) + Math.round(data.delta));
+    }
+    const target = liveState.quizGame.targetScore || 100;
+    const activeTeams = getActiveQuizTeams();
+    const winner = activeTeams.find(t => (t.score || 0) >= target);
+    liveState.quizGame.winnerTeamId = winner ? winner.id : null;
+    liveState.quizGame.updatedAt = Date.now();
+    saveSettings();
+    io.emit('state-update', liveState);
+    if (typeof callback === 'function') callback({ success: true, team, quizGame: liveState.quizGame });
+  });
+
+  socket.on('quiz-game-kick-player', (data, callback) => {
+    if (!isAuthorized() || !data || !data.playerId) return;
+    const removed = removePlayerFromAllQuizTeams(data.playerId);
+    liveState.quizGame.updatedAt = Date.now();
+    io.emit('quiz-player-kicked', { playerId: data.playerId });
+    io.emit('state-update', liveState);
+    if (typeof callback === 'function') callback({ success: removed });
+  });
+
+  socket.on('quiz-game-reset-match', (options, callback) => {
+    const cb = typeof options === 'function' ? options : callback;
+    if (!isAuthorized()) return;
+    clearQuizTurnTimer();
+    const qg = liveState.quizGame;
+    qg.teams.forEach(t => {
+      t.score = 0;
+      if (options && options.clearPlayers) {
+        t.players = [];
+      }
+    });
+    qg.buzzerState = 'idle';
+    qg.activeTurnTeamId = null;
+    qg.buzzedByPlayer = null;
+    qg.buzzedAt = null;
+    qg.turnEndsAt = null;
+    qg.pausedRemainingMs = null;
+    qg.isReboundTurn = false;
+    qg.lockedOutTeamIds = [];
+    qg.roundWinnerTeamId = null;
+    qg.winnerTeamId = null;
+    qg.playedQuestionIds = [];
+    qg.lastEvent = null;
+    qg.updatedAt = Date.now();
+    saveSettings();
+    io.emit('state-update', liveState);
+    if (typeof cb === 'function') cb({ success: true, quizGame: qg });
+  });
+
+  // Eventos PÚBLICOS para jugadores desde teléfonos (/buzzer)
+  socket.on('quiz-player-join', (payload, callback) => {
+    const cb = typeof callback === 'function' ? callback : () => {};
+    if (!payload || typeof payload !== 'object') {
+      return cb({ success: false, error: 'Datos inválidos' });
+    }
+    const rawName = String(payload.name || '').trim().slice(0, 24);
+    const teamId = String(payload.teamId || '').trim();
+    const playerId = String(payload.playerId || `p-${socket.id}`).trim().slice(0, 48);
+
+    if (!rawName || rawName.length < 2) {
+      return cb({ success: false, error: 'Ingresa tu nombre (mínimo 2 caracteres).' });
+    }
+    const targetTeam = getQuizTeamById(teamId);
+    if (!targetTeam) {
+      return cb({ success: false, error: 'El equipo seleccionado no está disponible.' });
+    }
+
+    const maxPerTeam = liveState.quizGame.maxPlayersPerTeam || 4;
+    const alreadyInTarget = targetTeam.players.find(p => p.id === playerId);
+    if (!alreadyInTarget && targetTeam.players.length >= maxPerTeam) {
+      return cb({ success: false, error: `${targetTeam.name} ya está lleno (${maxPerTeam}/${maxPerTeam} jugadores). Escoge otro grupo.` });
+    }
+
+    // Quitar de cualquier otro equipo si estaba cambiando de grupo
+    liveState.quizGame.teams.forEach(t => {
+      if (t.id !== targetTeam.id) {
+        t.players = t.players.filter(p => p.id !== playerId);
+      }
+    });
+
+    if (alreadyInTarget) {
+      alreadyInTarget.name = rawName;
+      alreadyInTarget.socketId = socket.id;
+      alreadyInTarget.connected = true;
+    } else {
+      targetTeam.players.push({
+        id: playerId,
+        name: rawName,
+        socketId: socket.id,
+        connected: true,
+        joinedAt: Date.now()
+      });
+    }
+
+    socket.quizPlayerId = playerId;
+    socket.quizTeamId = targetTeam.id;
+    liveState.quizGame.updatedAt = Date.now();
+    io.emit('state-update', liveState);
+    cb({
+      success: true,
+      player: { id: playerId, name: rawName, teamId: targetTeam.id },
+      quizGame: liveState.quizGame
+    });
+  });
+
+  socket.on('quiz-player-leave', (payload, callback) => {
+    const cb = typeof callback === 'function' ? callback : () => {};
+    const playerId = (payload && payload.playerId) || socket.quizPlayerId;
+    if (playerId) {
+      removePlayerFromAllQuizTeams(playerId);
+      socket.quizPlayerId = null;
+      socket.quizTeamId = null;
+      liveState.quizGame.updatedAt = Date.now();
+      io.emit('state-update', liveState);
+    }
+    cb({ success: true });
+  });
+
+  socket.on('quiz-player-buzz', (payload, callback) => {
+    const cb = typeof callback === 'function' ? callback : () => {};
+    const qg = liveState.quizGame;
+    if (!qg.enabled) {
+      return cb({ success: false, reason: 'disabled', error: 'El modo juego activo aún no está encendido por el Host.' });
+    }
+    if (qg.winnerTeamId) {
+      return cb({ success: false, reason: 'winner', error: 'La partida ya terminó.' });
+    }
+    if (qg.buzzerState !== 'armed') {
+      return cb({ success: false, reason: 'not_armed', error: 'El botón no está habilitado en este momento.' });
+    }
+
+    const playerId = (payload && payload.playerId) || socket.quizPlayerId;
+    const teamId = (payload && payload.teamId) || socket.quizTeamId;
+    const team = getQuizTeamById(teamId);
+    if (!team) {
+      return cb({ success: false, reason: 'no_team', error: 'No perteneces a un equipo activo.' });
+    }
+    const player = team.players.find(p => p.id === playerId || p.socketId === socket.id);
+    if (!player) {
+      return cb({ success: false, reason: 'not_joined', error: 'Vuelve a unirte a tu equipo.' });
+    }
+    if (qg.lockedOutTeamIds.includes(team.id)) {
+      return cb({ success: false, reason: 'locked_out', error: 'Tu equipo ya intentó responder esta pregunta.' });
+    }
+
+    const started = startQuizTeamTurn(team.id, player.name, !!qg.isReboundTurn);
+    cb({ success: started, teamId: team.id, teamName: team.name, playerName: player.name });
   });
 
   // ============================================================
@@ -5546,11 +6593,25 @@ io.on('connection', async (socket) => {
   // Enviar estado de Kick Chat al conectarse el socket
   socket.emit('kick-chat-status', kickChatState);
 
-  // Manejo de desconexión para limpiar WebRTC, presencia de Admin y sala de espera
+  // Manejo de desconexión para limpiar WebRTC, presencia de Admin, jugadores de Quiz y sala de espera
   socket.on('disconnect', () => {
     if (adminSocketsPresence.has(socket.id)) {
       adminSocketsPresence.delete(socket.id);
       recomputeAdminPresence();
+    }
+    if (socket.quizPlayerId) {
+      let quizChanged = false;
+      liveState.quizGame.teams.forEach(t => {
+        const p = t.players.find(item => item.id === socket.quizPlayerId && item.socketId === socket.id);
+        if (p) {
+          p.connected = false;
+          quizChanged = true;
+        }
+      });
+      if (quizChanged) {
+        liveState.quizGame.updatedAt = Date.now();
+        io.emit('state-update', liveState);
+      }
     }
     const roomId = socket.multicamRoomId;
     const peerId = socket.multicamPeerId;
@@ -5578,11 +6639,88 @@ io.on('connection', async (socket) => {
 
 // ============================================================
 // MOTOR TTS EN SERVIDOR (/api/tts -> MP3 COMPATIBLE 100% CON OBS)
-// Resuelve la limitación de OBS CEF ("Controlar audio vía OBS")
-// donde window.speechSynthesis no emite audio en el mezclador.
+// Voces neuronales reales (Masculinas y Femeninas) vía msedge-tts
+// con respaldo automático en Google TTS.
 // ============================================================
+let MsEdgeTTS = null;
+let EDGE_OUTPUT_FORMAT = null;
+try {
+  const edgePkg = require('msedge-tts');
+  MsEdgeTTS = edgePkg.MsEdgeTTS;
+  EDGE_OUTPUT_FORMAT = edgePkg.OUTPUT_FORMAT;
+} catch (e) {
+  console.warn('[TTS API] msedge-tts no disponible, se usará respaldo Google TTS:', e.message);
+}
+
+const CURATED_TTS_VOICES = {
+  'es-AR-TomasNeural': {
+    id: 'es-AR-TomasNeural',
+    label: 'Masculino — Tomás (Argentina)',
+    gender: 'male',
+    lang: 'es-AR'
+  },
+  'es-ES-AlvaroNeural': {
+    id: 'es-ES-AlvaroNeural',
+    label: 'Masculino — Álvaro (España • Locutor)',
+    gender: 'male',
+    lang: 'es-ES'
+  },
+  'es-AR-ElenaNeural': {
+    id: 'es-AR-ElenaNeural',
+    label: 'Femenino — Elena (Argentina)',
+    gender: 'female',
+    lang: 'es-AR'
+  },
+  'es-MX-DaliaNeural': {
+    id: 'es-MX-DaliaNeural',
+    label: 'Femenino — Dalia (Latino)',
+    gender: 'female',
+    lang: 'es-MX'
+  }
+};
+
+const DEFAULT_TTS_VOICE_ID = 'es-ES-AlvaroNeural';
+
+function resolveCuratedVoiceId(rawVoice = '') {
+  const v = String(rawVoice || '').trim();
+  if (CURATED_TTS_VOICES[v]) return v;
+
+  const lower = v.toLowerCase();
+  if (!lower) return DEFAULT_TTS_VOICE_ID;
+
+  // Compatibilidad con voces guardadas previamente del navegador
+  if (lower.includes('tomas') || lower.includes('tomás') || (lower.includes('ar') && (lower.includes('male') || lower.includes('masc')))) {
+    return 'es-AR-TomasNeural';
+  }
+  if (lower.includes('elena') || (lower.includes('ar') && (lower.includes('fem') || lower.includes('mujer')))) {
+    return 'es-AR-ElenaNeural';
+  }
+  if (lower.includes('dalia') || lower.includes('sabina') || lower.includes('elvira') || lower.includes('paloma') || lower.includes('female') || lower.includes('femenin')) {
+    return 'es-MX-DaliaNeural';
+  }
+  if (lower.includes('alvaro') || lower.includes('álvaro') || lower.includes('raul') || lower.includes('raúl') || lower.includes('jorge') || lower.includes('male') || lower.includes('masculin')) {
+    return 'es-ES-AlvaroNeural';
+  }
+  return DEFAULT_TTS_VOICE_ID;
+}
+
+function numericRateToEdgePercent(rateVal) {
+  const n = Number(rateVal);
+  if (!Number.isFinite(n)) return '-5%';
+  const pct = Math.max(-30, Math.min(35, Math.round((n - 1) * 100)));
+  return `${pct >= 0 ? '+' : ''}${pct}%`;
+}
+
+function numericPitchToEdgePercent(pitchVal) {
+  const n = Number(pitchVal);
+  if (!Number.isFinite(n)) return '-6%';
+  // Mapear 0.75..1.15 a un rango natural para voces neuronales (-16%..+12%)
+  const pct = Math.max(-18, Math.min(14, Math.round((n - 1) * 65)));
+  return `${pct >= 0 ? '+' : ''}${pct}%`;
+}
+
 const ttsAudioCache = new Map();
-const TTS_CACHE_MAX_ENTRIES = 40;
+const TTS_CACHE_MAX_ENTRIES = 60;
 
 function splitTtsTextIntoChunks(rawText, maxLen = 180) {
   const cleaned = String(rawText || '').replace(/\s+/g, ' ').trim().slice(0, 500);
@@ -5593,7 +6731,6 @@ function splitTtsTextIntoChunks(rawText, maxLen = 180) {
   let remaining = cleaned;
   while (remaining.length > maxLen) {
     let splitIdx = -1;
-    // Preferir cortes naturales en puntuación o espacios
     for (let i = maxLen; i >= Math.floor(maxLen * 0.45); i--) {
       if ('.!?;:'.includes(remaining[i])) {
         splitIdx = i + 1;
@@ -5613,15 +6750,83 @@ function splitTtsTextIntoChunks(rawText, maxLen = 180) {
   return chunks.filter(Boolean);
 }
 
+async function synthesizeEdgeNeuralTtsMp3(text, voiceId, rateVal, pitchVal) {
+  if (!MsEdgeTTS || !EDGE_OUTPUT_FORMAT) return null;
+
+  const cleanText = String(text || '').replace(/[<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 500);
+  if (!cleanText) return null;
+
+  const safeVoiceId = resolveCuratedVoiceId(voiceId);
+  const rateStr = numericRateToEdgePercent(rateVal);
+  const pitchStr = numericPitchToEdgePercent(pitchVal);
+
+  const cacheKey = `edge|${safeVoiceId}|${rateStr}|${pitchStr}|${cleanText}`;
+  if (ttsAudioCache.has(cacheKey)) {
+    const cached = ttsAudioCache.get(cacheKey);
+    ttsAudioCache.delete(cacheKey);
+    ttsAudioCache.set(cacheKey, cached);
+    return cached;
+  }
+
+  const mp3Buffer = await new Promise((resolve, reject) => {
+    let settled = false;
+    const timeoutId = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        reject(new Error('Timeout Edge Neural TTS'));
+      }
+    }, 10000);
+
+    (async () => {
+      try {
+        const tts = new MsEdgeTTS();
+        await tts.setMetadata(safeVoiceId, EDGE_OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+        const { audioStream } = tts.toStream(cleanText, { rate: rateStr, pitch: pitchStr });
+        const chunks = [];
+        audioStream.on('data', (chunk) => chunks.push(chunk));
+        audioStream.on('end', () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timeoutId);
+          const buf = Buffer.concat(chunks);
+          if (buf.length < 128) {
+            reject(new Error('Audio Edge Neural TTS vacío'));
+          } else {
+            resolve(buf);
+          }
+        });
+        audioStream.on('error', (err) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timeoutId);
+          reject(err);
+        });
+      } catch (err) {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timeoutId);
+          reject(err);
+        }
+      }
+    })();
+  });
+
+  ttsAudioCache.set(cacheKey, mp3Buffer);
+  if (ttsAudioCache.size > TTS_CACHE_MAX_ENTRIES) {
+    const oldestKey = ttsAudioCache.keys().next().value;
+    ttsAudioCache.delete(oldestKey);
+  }
+  return mp3Buffer;
+}
+
 async function synthesizeGoogleTtsMp3(text, lang = 'es-ES') {
   const safeLang = /^[a-z]{2}(-[A-Za-z]{2,4})?$/.test(String(lang || '')) ? String(lang) : 'es-ES';
   const chunks = splitTtsTextIntoChunks(text, 180);
   if (chunks.length === 0) return null;
 
-  const cacheKey = `${safeLang}|${chunks.join(' ')}`;
+  const cacheKey = `google|${safeLang}|${chunks.join(' ')}`;
   if (ttsAudioCache.has(cacheKey)) {
     const cached = ttsAudioCache.get(cacheKey);
-    // Refrescar orden LRU
     ttsAudioCache.delete(cacheKey);
     ttsAudioCache.set(cacheKey, cached);
     return cached;
@@ -5664,19 +6869,47 @@ async function synthesizeGoogleTtsMp3(text, lang = 'es-ES') {
   return combined;
 }
 
+app.get('/api/tts/voices', (req, res) => {
+  res.json({
+    defaultVoice: DEFAULT_TTS_VOICE_ID,
+    voices: Object.values(CURATED_TTS_VOICES)
+  });
+});
+
 app.get('/api/tts', async (req, res) => {
   try {
     const text = typeof req.query.text === 'string' ? req.query.text.trim() : '';
-    const lang = typeof req.query.lang === 'string' ? req.query.lang.trim() : 'es-ES';
+    const voiceId = resolveCuratedVoiceId(typeof req.query.voice === 'string' ? req.query.voice : (liveState.chatOverlay.ttsVoiceName || DEFAULT_TTS_VOICE_ID));
+    const rate = req.query.rate !== undefined ? Number(req.query.rate) : (liveState.chatOverlay.ttsRate || 0.93);
+    const pitch = req.query.pitch !== undefined ? Number(req.query.pitch) : (liveState.chatOverlay.ttsPitch || 0.82);
+
     if (!text) {
       return res.status(400).json({ error: 'Texto vacío para TTS' });
     }
-    const mp3Buffer = await synthesizeGoogleTtsMp3(text, lang);
+
+    let mp3Buffer = null;
+    let engine = 'edge-neural';
+
+    try {
+      mp3Buffer = await synthesizeEdgeNeuralTtsMp3(text, voiceId, rate, pitch);
+    } catch (edgeErr) {
+      console.warn(`[TTS API] Edge Neural falló (${voiceId}), usando respaldo Google TTS:`, edgeErr.message);
+    }
+
+    if (!mp3Buffer || mp3Buffer.length === 0) {
+      const fallbackLang = (CURATED_TTS_VOICES[voiceId] && CURATED_TTS_VOICES[voiceId].lang) || 'es-ES';
+      mp3Buffer = await synthesizeGoogleTtsMp3(text, fallbackLang);
+      engine = 'google-fallback';
+    }
+
     if (!mp3Buffer || mp3Buffer.length === 0) {
       return res.status(502).json({ error: 'No se pudo sintetizar audio TTS' });
     }
+
     res.setHeader('Content-Type', 'audio/mpeg');
     res.setHeader('Content-Length', mp3Buffer.length);
+    res.setHeader('X-TTS-Engine', engine);
+    res.setHeader('X-TTS-Voice', voiceId);
     res.setHeader('Cache-Control', 'public, max-age=300');
     res.send(mp3Buffer);
   } catch (err) {
@@ -6457,6 +7690,7 @@ server.listen(PORT, () => {
   console.log(`🎥 Fuente OBS Overlay: http://localhost:${PORT}/overlay`);
   console.log(`📹 Fuente OBS Multicam: http://localhost:${PORT}/multicam`);
   console.log(`👥 Sala de Invitados:  http://localhost:${PORT}/guest`);
+  console.log(`🚨 Botón Móvil Trivia: http://localhost:${PORT}/buzzer`);
   console.log(`💾 Persistencia:       ACTIVA`);
   console.log(`🟢 Kick Chat Bot:      @${KICK_CHANNEL_SLUG} (Canal ${KICK_CHANNEL_ID})`);
   console.log(`===============================================`);
