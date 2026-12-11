@@ -86,12 +86,12 @@ if (myIdentity.teamId) {
 // MOTOR DE AUDIO REAL PARA TELÉFONOS (MP3 DE CONCURSO DE PREGUNTAS)
 // ============================================================
 const MOBILE_SFX_CONFIG = {
-  buzz: { url: '/assets/sfx/buzzer-alert.mp3', volume: 0.85, maxDurationMs: 1650 },
-  rebound: { url: '/assets/sfx/rebound-alert.mp3', volume: 0.85, maxDurationMs: 2200 },
-  check: { url: '/assets/sfx/answer-correct.mp3', volume: 0.9, maxDurationMs: 3000 },
-  fail: { url: '/assets/sfx/answer-wrong.mp3', volume: 0.9, maxDurationMs: 2400 },
-  tick: { url: '/assets/sfx/countdown-tick.mp3', volume: 0.55, maxDurationMs: 280 },
-  winner: { url: '/assets/sfx/winner-fanfare.mp3', volume: 0.95, maxDurationMs: 4200 }
+  buzz: { url: '/assets/sfx/buzzer-alert.mp3?v=2', volume: 0.9, maxDurationMs: 2500 },
+  rebound: { url: '/assets/sfx/rebound-alert.mp3?v=2', volume: 0.85, maxDurationMs: 2200 },
+  check: { url: '/assets/sfx/answer-correct.mp3?v=2', volume: 0.9, maxDurationMs: 3000 },
+  fail: { url: '/assets/sfx/answer-wrong.mp3?v=2', volume: 0.9, maxDurationMs: 2600 },
+  tick: { url: '/assets/sfx/countdown-tick.mp3?v=2', volume: 0.7, maxDurationMs: 800 },
+  winner: { url: '/assets/sfx/winner-fanfare.mp3?v=2', volume: 0.95, maxDurationMs: 4200 }
 };
 
 const mobileSfxInstances = {};

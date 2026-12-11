@@ -3148,7 +3148,7 @@ body.multicam-grid-active #stream-top-hud {
    ============================================================ */
 .millionaire-quiz-hud {
   position: fixed;
-  bottom: 28px;
+  bottom: 12px;
   left: 0;
   width: 100vw;
   z-index: 4800;
@@ -3158,7 +3158,7 @@ body.multicam-grid-active #stream-top-hud {
   pointer-events: none;
   opacity: 0;
   visibility: hidden;
-  transform: translateY(40px) scale(0.97);
+  transform: translateY(34px) scale(0.97);
   transition:
     opacity 0.45s cubic-bezier(0.16, 1, 0.3, 1),
     transform 0.45s cubic-bezier(0.16, 1, 0.3, 1),
@@ -3188,22 +3188,22 @@ body.quiz-hud-active .slot-wrapper {
 
 .quiz-ambient-glow {
   position: absolute;
-  bottom: -24px;
+  bottom: -20px;
   left: 50%;
   transform: translateX(-50%);
-  width: 1420px;
-  height: 290px;
-  background: radial-gradient(ellipse at 50% 62%, rgba(0, 255, 102, 0.24) 0%, rgba(16, 185, 129, 0.1) 48%, transparent 76%);
-  filter: blur(28px);
+  width: 1180px;
+  height: 230px;
+  background: radial-gradient(ellipse at 50% 65%, rgba(0, 255, 102, 0.22) 0%, rgba(16, 185, 129, 0.08) 48%, transparent 76%);
+  filter: blur(26px);
   pointer-events: none;
   z-index: 0;
 }
 
-/* Barra Superior de Categoría / Ronda — Mismo estilo del Top HUD BirraVerde */
+/* Barra Superior de Juego: Logo del Juego + Nombre Grande y Muy Visible */
 .quiz-top-meta-row {
   position: relative;
   z-index: 3;
-  margin-bottom: -1px;
+  margin-bottom: 6px;
   display: flex;
   justify-content: center;
 }
@@ -3211,27 +3211,82 @@ body.quiz-hud-active .slot-wrapper {
 .quiz-category-pill {
   display: inline-flex;
   align-items: center;
-  gap: 11px;
-  padding: 7px 26px;
-  background: linear-gradient(135deg, rgba(6, 10, 13, 0.97) 0%, rgba(12, 20, 17, 0.95) 100%);
-  border: 1.5px solid rgba(0, 255, 102, 0.55);
-  border-bottom: none;
-  clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 100%, 0 100%);
-  font-family: 'Chakra Petch', sans-serif;
-  font-size: 13px;
-  font-weight: 800;
-  letter-spacing: 2px;
-  color: #f8fafc;
-  text-transform: uppercase;
-  box-shadow: 0 -4px 20px rgba(0, 255, 102, 0.2);
-  backdrop-filter: blur(16px);
+  gap: 15px;
+  padding: 8px 26px 8px 16px;
+  background:
+    radial-gradient(ellipse at 25% 50%, rgba(0, 255, 102, 0.14) 0%, transparent 65%),
+    linear-gradient(135deg, rgba(6, 10, 13, 0.98) 0%, rgba(12, 22, 18, 0.96) 100%);
+  border: 2px solid rgba(0, 255, 102, 0.7);
+  clip-path: polygon(16px 0, calc(100% - 16px) 0, 100% 16px, 100% calc(100% - 16px), calc(100% - 16px) 100%, 16px 100%, 0 calc(100% - 16px), 0 16px);
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, 0.85),
+    0 0 24px rgba(0, 255, 102, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(18px);
 }
 
-.quiz-brand-icon {
-  width: 21px;
-  height: 21px;
+.quiz-game-logo-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 54px;
+  height: 50px;
+  padding: 5px 10px;
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.55);
+  border: 1.5px solid rgba(0, 255, 102, 0.45);
+  box-shadow: 0 0 14px rgba(0, 255, 102, 0.2);
+  flex-shrink: 0;
+}
+
+.quiz-game-logo-wrap.is-light-badge {
+  background: rgba(248, 250, 252, 0.94);
+  border-color: #00ff66;
+  box-shadow: 0 0 16px rgba(0, 255, 102, 0.35);
+}
+
+.quiz-game-logo-img {
+  height: 38px;
+  width: auto;
+  max-width: 132px;
   object-fit: contain;
-  filter: drop-shadow(0 0 8px rgba(0, 255, 102, 0.8));
+  display: block;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.7));
+}
+
+.quiz-game-logo-img.is-invert-white {
+  filter: brightness(0) invert(1) drop-shadow(0 0 8px rgba(0, 255, 102, 0.45));
+}
+
+.quiz-title-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1px;
+}
+
+.quiz-game-main-title {
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 27px;
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: 2px;
+  color: #ffffff;
+  text-transform: uppercase;
+  text-shadow:
+    0 2px 10px rgba(0, 0, 0, 0.95),
+    0 0 18px rgba(0, 255, 102, 0.55);
+}
+
+.quiz-game-sub-meta {
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1.8px;
+  color: #00ff66;
+  text-transform: uppercase;
+  opacity: 0.92;
 }
 
 .quiz-diamond-bullet {
@@ -3245,14 +3300,16 @@ body.quiz-hud-active .slot-wrapper {
 }
 
 .quiz-status-tag {
-  padding: 2px 10px;
-  border-radius: 5px;
+  padding: 4px 12px;
+  border-radius: 6px;
   background: rgba(0, 255, 102, 0.14);
   border: 1px solid rgba(0, 255, 102, 0.55);
   color: #00ff66;
+  font-family: 'Chakra Petch', sans-serif;
   font-size: 11px;
   font-weight: 800;
   letter-spacing: 1.5px;
+  text-transform: uppercase;
   transition: all 0.25s ease;
 }
 
@@ -3263,7 +3320,7 @@ body.quiz-hud-active .slot-wrapper {
   box-shadow: 0 0 16px rgba(0, 255, 102, 0.85);
 }
 
-/* Fila Principal de la Pregunta (Marco Táctico Octogonal BirraVerde — Sin alas laterales de Millonario) */
+/* Fila Principal de la Pregunta (Más compacta y más abajo) */
 .quiz-question-row {
   position: relative;
   z-index: 2;
@@ -3271,7 +3328,7 @@ body.quiz-hud-active .slot-wrapper {
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
 }
 
 .quiz-wing-line {
@@ -3280,23 +3337,23 @@ body.quiz-hud-active .slot-wrapper {
 
 /* Marco Exterior Chamfered BirraVerde */
 .quiz-question-hex-border {
-  width: 1420px;
-  max-width: 90vw;
+  width: 1140px;
+  max-width: 82vw;
   padding: 2px;
-  background: linear-gradient(135deg, #00ff66 0%, rgba(0, 255, 102, 0.35) 35%, rgba(255, 255, 255, 0.25) 50%, rgba(0, 255, 102, 0.35) 65%, #00ff66 100%);
-  clip-path: polygon(18px 0, calc(100% - 18px) 0, 100% 18px, 100% calc(100% - 18px), calc(100% - 18px) 100%, 18px 100%, 0 calc(100% - 18px), 0 18px);
-  filter: drop-shadow(0 14px 32px rgba(0, 0, 0, 0.9)) drop-shadow(0 0 22px rgba(0, 255, 102, 0.22));
+  background: linear-gradient(135deg, #00ff66 0%, rgba(0, 255, 102, 0.35) 35%, rgba(255, 255, 255, 0.22) 50%, rgba(0, 255, 102, 0.35) 65%, #00ff66 100%);
+  clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 14px, 100% calc(100% - 14px), calc(100% - 14px) 100%, 14px 100%, 0 calc(100% - 14px), 0 14px);
+  filter: drop-shadow(0 10px 24px rgba(0, 0, 0, 0.9)) drop-shadow(0 0 18px rgba(0, 255, 102, 0.2));
 }
 
 .quiz-question-hex {
   position: relative;
   width: 100%;
-  min-height: 90px;
-  padding: 18px 46px;
+  min-height: 58px;
+  padding: 11px 32px;
   background:
-    radial-gradient(ellipse at 50% 0%, rgba(0, 255, 102, 0.14) 0%, transparent 65%),
+    radial-gradient(ellipse at 50% 0%, rgba(0, 255, 102, 0.12) 0%, transparent 65%),
     linear-gradient(135deg, rgba(6, 10, 13, 0.98) 0%, rgba(12, 20, 18, 0.96) 55%, rgba(6, 11, 10, 0.98) 100%);
-  clip-path: polygon(17px 0, calc(100% - 17px) 0, 100% 17px, 100% calc(100% - 17px), calc(100% - 17px) 100%, 17px 100%, 0 calc(100% - 17px), 0 17px);
+  clip-path: polygon(13px 0, calc(100% - 13px) 0, 100% 13px, 100% calc(100% - 13px), calc(100% - 13px) 100%, 13px 100%, 0 calc(100% - 13px), 0 13px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3309,9 +3366,9 @@ body.quiz-hud-active .slot-wrapper {
   content: '';
   position: absolute;
   bottom: 0;
-  left: 18px;
-  right: 18px;
-  height: 3px;
+  left: 14px;
+  right: 14px;
+  height: 2.5px;
   background: linear-gradient(90deg, transparent 0%, #00ff66 30%, #a7f3d0 50%, #00ff66 70%, transparent 100%);
   opacity: 0.85;
 }
@@ -3341,26 +3398,26 @@ body.quiz-hud-active .slot-wrapper {
   color: #ffffff;
   font-family: 'Rajdhani', sans-serif;
   font-weight: 800;
-  font-size: 32px;
+  font-size: 22px;
   line-height: 1.18;
-  letter-spacing: 1px;
+  letter-spacing: 0.8px;
   text-transform: uppercase;
-  text-shadow: 0 3px 10px rgba(0, 0, 0, 0.95), 0 0 16px rgba(0, 255, 102, 0.16);
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95), 0 0 14px rgba(0, 255, 102, 0.14);
 }
 
 .quiz-question-text.is-long-text {
-  font-size: 26px;
+  font-size: 18.5px;
 }
 
-/* Grid 2x2 de las 4 Opciones (Tarjetas Tácticas BirraVerde) */
+/* Grid 2x2 de las 4 Opciones (Más compactas y estilizadas) */
 .quiz-options-grid {
   position: relative;
   z-index: 2;
-  width: 1420px;
-  max-width: 90vw;
+  width: 1140px;
+  max-width: 82vw;
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  gap: 8px;
 }
 
 .quiz-options-row {
@@ -3368,7 +3425,7 @@ body.quiz-hud-active .slot-wrapper {
   width: 100%;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 14px;
+  gap: 10px;
 }
 
 .quiz-row-line {
@@ -3399,7 +3456,7 @@ body.quiz-hud-active .slot-wrapper {
 @keyframes quizOptSlideIn {
   0% {
     opacity: 0;
-    transform: translateY(16px) scale(0.97);
+    transform: translateY(14px) scale(0.97);
   }
   100% {
     opacity: 1;
@@ -3411,21 +3468,21 @@ body.quiz-hud-active .slot-wrapper {
   width: 100%;
   padding: 1.5px;
   background: linear-gradient(135deg, rgba(0, 255, 102, 0.65) 0%, rgba(255, 255, 255, 0.14) 50%, rgba(0, 255, 102, 0.45) 100%);
-  clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 14px, 100% calc(100% - 14px), calc(100% - 14px) 100%, 14px 100%, 0 calc(100% - 14px), 0 14px);
-  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.85));
+  clip-path: polygon(11px 0, calc(100% - 11px) 0, 100% 11px, 100% calc(100% - 11px), calc(100% - 11px) 100%, 11px 100%, 0 calc(100% - 11px), 0 11px);
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.85));
   transition: all 0.28s ease;
 }
 
 .quiz-option-hex {
   position: relative;
   width: 100%;
-  min-height: 64px;
-  padding: 10px 22px;
+  min-height: 48px;
+  padding: 7px 16px;
   background: linear-gradient(135deg, rgba(6, 10, 13, 0.96) 0%, rgba(13, 21, 19, 0.94) 100%);
-  clip-path: polygon(13px 0, calc(100% - 13px) 0, 100% 13px, 100% calc(100% - 13px), calc(100% - 13px) 100%, 13px 100%, 0 calc(100% - 13px), 0 13px);
+  clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px), 0 10px);
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   transition: background 0.28s ease;
   backdrop-filter: blur(16px);
 }
@@ -3442,18 +3499,18 @@ body.quiz-hud-active .slot-wrapper {
 }
 
 .quiz-opt-letter {
-  width: 40px;
-  height: 40px;
+  width: 32px;
+  height: 32px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   background: rgba(0, 255, 102, 0.12);
   border: 1.5px solid rgba(0, 255, 102, 0.65);
-  clip-path: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px);
+  clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
   color: #00ff66;
   font-family: 'Chakra Petch', sans-serif;
   font-weight: 800;
-  font-size: 22px;
+  font-size: 17px;
   letter-spacing: 0.5px;
   text-shadow: 0 0 10px rgba(0, 255, 102, 0.7);
   transition: all 0.25s ease;
@@ -3464,9 +3521,9 @@ body.quiz-hud-active .slot-wrapper {
   color: #f8fafc;
   font-family: 'Rajdhani', sans-serif;
   font-weight: 700;
-  font-size: 25px;
+  font-size: 19px;
   line-height: 1.15;
-  letter-spacing: 0.6px;
+  letter-spacing: 0.5px;
   text-shadow: 0 2px 5px rgba(0, 0, 0, 0.9);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3638,7 +3695,7 @@ body.quiz-hud-active .slot-wrapper {
    JUEGO ACTIVO POR EQUIPOS: MARCADOR EN ESQUINAS, BOTÓN DE EMERGENCIA, 10s Y GANADOR (ESTILO BIRRAVERDE)
    ============================================================ */
 /* ============================================================
-   CALADO EN TODOS LOS BORDES DE PANTALLA (COLOR DEL EQUIPO • PULSO ~1 SEGUNDO)
+   CALADO SUAVE EN TODOS LOS BORDES DE PANTALLA (COLOR DEL EQUIPO • PULSO ~1s)
    ============================================================ */
 .quiz-obs-screen-edge-glow {
   position: fixed;
@@ -3652,20 +3709,11 @@ body.quiz-hud-active .slot-wrapper {
 }
 
 .quiz-obs-screen-edge-glow::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border: 10px solid var(--edge-color);
-  opacity: 0;
-  box-sizing: border-box;
+  display: none;
 }
 
 .quiz-obs-screen-edge-glow.is-flashing {
-  animation: quizScreenEdgeCalado 1.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-.quiz-obs-screen-edge-glow.is-flashing::before {
-  animation: quizScreenEdgeFrame 1.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: quizScreenEdgeCalado 1.15s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 @keyframes quizScreenEdgeCalado {
@@ -3675,42 +3723,23 @@ body.quiz-hud-active .slot-wrapper {
       inset 0 0 0 0 color-mix(in srgb, var(--edge-color) 0%, transparent),
       inset 0 0 0 0 color-mix(in srgb, var(--edge-color) 0%, transparent);
   }
-  18% {
-    opacity: 1;
+  25% {
+    opacity: 0.72;
     box-shadow:
-      inset 0 0 95px 30px color-mix(in srgb, var(--edge-color) 92%, transparent),
-      inset 0 0 190px 65px color-mix(in srgb, var(--edge-color) 52%, transparent);
-  }
-  48% {
-    opacity: 1;
-    box-shadow:
-      inset 0 0 155px 54px color-mix(in srgb, var(--edge-color) 96%, transparent),
-      inset 0 0 280px 105px color-mix(in srgb, var(--edge-color) 60%, transparent);
-  }
-  100% {
-    opacity: 0;
-    box-shadow:
-      inset 0 0 90px 16px color-mix(in srgb, var(--edge-color) 0%, transparent),
-      inset 0 0 160px 30px color-mix(in srgb, var(--edge-color) 0%, transparent);
-  }
-}
-
-@keyframes quizScreenEdgeFrame {
-  0% {
-    opacity: 0;
-    border-width: 2px;
-  }
-  20% {
-    opacity: 0.95;
-    border-width: 14px;
+      inset 0 0 180px 42px color-mix(in srgb, var(--edge-color) 36%, transparent),
+      inset 0 0 320px 85px color-mix(in srgb, var(--edge-color) 18%, transparent);
   }
   52% {
-    opacity: 0.9;
-    border-width: 20px;
+    opacity: 0.85;
+    box-shadow:
+      inset 0 0 240px 64px color-mix(in srgb, var(--edge-color) 42%, transparent),
+      inset 0 0 420px 120px color-mix(in srgb, var(--edge-color) 20%, transparent);
   }
   100% {
     opacity: 0;
-    border-width: 6px;
+    box-shadow:
+      inset 0 0 160px 24px color-mix(in srgb, var(--edge-color) 0%, transparent),
+      inset 0 0 280px 40px color-mix(in srgb, var(--edge-color) 0%, transparent);
   }
 }
 
@@ -4060,51 +4089,68 @@ body.vs-active .quiz-obs-screen-edge-glow {
 @media (max-width: 1560px) {
   .quiz-question-hex-border,
   .quiz-options-grid {
-    width: 92vw;
+    width: 82vw;
   }
   .quiz-option-wrapper {
     width: 100%;
   }
+  .quiz-game-main-title {
+    font-size: 23px;
+  }
   .quiz-question-text {
-    font-size: 26px;
+    font-size: 19px;
   }
   .quiz-question-text.is-long-text {
-    font-size: 22px;
+    font-size: 16.5px;
   }
   .quiz-opt-letter {
-    width: 34px;
-    height: 34px;
-    font-size: 18px;
+    width: 28px;
+    height: 28px;
+    font-size: 15px;
   }
   .quiz-opt-text {
-    font-size: 21px;
+    font-size: 17px;
   }
 }
 
 @media (max-width: 1100px) {
   .millionaire-quiz-hud {
-    bottom: 24px;
+    bottom: 10px;
+  }
+  .quiz-game-main-title {
+    font-size: 19px;
+  }
+  .quiz-game-logo-wrap {
+    height: 40px;
+    min-width: 44px;
+  }
+  .quiz-game-logo-img {
+    height: 30px;
   }
   .quiz-question-hex {
-    min-height: 76px;
-    padding: 12px 38px;
+    min-height: 48px;
+    padding: 8px 22px;
   }
   .quiz-question-text {
-    font-size: 20px;
+    font-size: 16px;
   }
   .quiz-question-text.is-long-text {
-    font-size: 17px;
+    font-size: 14.5px;
   }
   .quiz-options-row {
-    gap: 16px;
+    gap: 8px;
   }
   .quiz-option-hex {
-    min-height: 52px;
-    padding: 8px 24px;
+    min-height: 42px;
+    padding: 6px 12px;
   }
-  .quiz-opt-letter,
+  .quiz-opt-letter {
+    width: 26px;
+    height: 26px;
+    font-size: 14px;
+  }
   .quiz-opt-text {
-    font-size: 17px;
+    font-size: 15px;
   }
   .millionaire-quiz-hud.is-boolean-mode .quiz-row-1 .quiz-opt-text {
     font-size: 20px;

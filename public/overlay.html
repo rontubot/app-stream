@@ -418,12 +418,16 @@
     <div id="millionaire-quiz-hud" class="millionaire-quiz-hud" aria-hidden="true">
       <div class="quiz-ambient-glow"></div>
 
-      <!-- Barra Superior: Categoría / Ronda y Estado (Estilo HUD BirraVerde) -->
+      <!-- Barra Superior: Logo del Juego + Nombre Destacado + Estado (Estilo HUD BirraVerde) -->
       <div class="quiz-top-meta-row">
         <div class="quiz-category-pill" id="quiz-obs-category-pill">
-          <img src="/assets/isotipo.png" alt="BV" class="quiz-brand-icon">
-          <span class="quiz-diamond-bullet"></span>
-          <span id="quiz-obs-category-text">TRIVIA EN VIVO • BIRRAVERDE</span>
+          <div class="quiz-game-logo-wrap" id="quiz-obs-game-logo-wrap">
+            <img src="/assets/isotipo.png" alt="Logo" class="quiz-game-logo-img" id="quiz-obs-game-logo">
+          </div>
+          <div class="quiz-title-stack">
+            <span class="quiz-game-main-title" id="quiz-obs-category-text">TRIVIA EN VIVO • BIRRAVERDE</span>
+            <span class="quiz-game-sub-meta" id="quiz-obs-category-sub">BIRRAVERDE STREAM</span>
+          </div>
           <span class="quiz-diamond-bullet"></span>
           <span class="quiz-status-tag" id="quiz-obs-status-tag">PREGUNTA EN VIVO</span>
         </div>

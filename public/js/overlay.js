@@ -2409,9 +2409,70 @@ function renderMulticamCamCard(peer) {
 // SISTEMA DE PREGUNTAS ESTILO ¿QUIÉN QUIERE SER MILLONARIO? (HUD OBS)
 // ============================================================
 const millionaireQuizHud = document.getElementById('millionaire-quiz-hud');
+const quizObsGameLogoWrap = document.getElementById('quiz-obs-game-logo-wrap');
+const quizObsGameLogo = document.getElementById('quiz-obs-game-logo');
 const quizObsCategoryText = document.getElementById('quiz-obs-category-text');
+const quizObsCategorySub = document.getElementById('quiz-obs-category-sub');
 const quizObsStatusTag = document.getElementById('quiz-obs-status-tag');
 const quizObsQuestion = document.getElementById('quiz-obs-question');
+
+const OBS_GAME_LOGOS = {
+  'minecraft': { name: 'MINECRAFT', src: '/assets/games/minecraft.png' },
+  'fortnite': { name: 'FORTNITE', src: '/assets/games/fortnite.png', invertWhite: true },
+  'free-fire': { name: 'FREE FIRE', src: '/assets/games/free-fire.png', lightBadge: true },
+  'lol': { name: 'LEAGUE OF LEGENDS', src: '/assets/games/lol.png' },
+  'cod': { name: 'CALL OF DUTY', src: '/assets/games/cod.png' },
+  'assassins-creed': { name: "ASSASSIN'S CREED", src: '/assets/games/assassins-creed.png', lightBadge: true },
+  'wow': { name: 'WORLD OF WARCRAFT', src: '/assets/games/wow.png' },
+  'dota2': { name: 'DOTA 2', src: '/assets/games/dota2.png', lightBadge: true },
+  'overwatch': { name: 'OVERWATCH', src: '/assets/games/overwatch.png', lightBadge: true },
+  'gtavi': { name: 'GRAND THEFT AUTO VI', src: '/assets/games/gtavi.png' },
+  'warcraft': { name: 'WARCRAFT', src: '/assets/games/warcraft.png' },
+  'among-us': { name: 'AMONG US', src: '/assets/games/among-us.png', invertWhite: true },
+  'hearthstone': { name: 'HEARTHSTONE', src: '/assets/games/hearthstone.png' },
+  'diablo': { name: 'DIABLO', src: '/assets/games/diablo.svg' },
+  'final-fantasy': { name: 'FINAL FANTASY', src: '/assets/games/final-fantasy.png', invertWhite: true }
+};
+
+function resolveObsQuizHeaderMeta(quizState) {
+  const stage = String(quizState.stage || '').toLowerCase().trim();
+  const rawCat = String(quizState.category || '').trim();
+  const gameEntry = OBS_GAME_LOGOS[stage] || null;
+
+  if (gameEntry) {
+    // Extraer subtexto tipo "(PREGUNTA 4 DE 10)" si existe en category
+    const parenMatch = rawCat.match(/\(([^)]+)\)/);
+    const subText = parenMatch ? `JUEGOS • ${parenMatch[1].toUpperCase()}` : 'TRIVIA GEEK • JUEGOS';
+    return {
+      title: (quizState.game ? String(quizState.game).toUpperCase() : gameEntry.name),
+      sub: subText,
+      logoSrc: gameEntry.src,
+      invertWhite: !!gameEntry.invertWhite,
+      lightBadge: !!gameEntry.lightBadge
+    };
+  }
+
+  // Si es sección Anime o personalizada
+  if (quizState.section === 'anime' || stage.startsWith('etapa')) {
+    const cleanMain = rawCat.split('(')[0].replace(/ETAPA\s*\d+\s*•\s*/i, '').trim() || 'TRIVIA ANIME';
+    const parenMatch = rawCat.match(/\(([^)]+)\)/);
+    return {
+      title: `ANIME • ${cleanMain}`,
+      sub: parenMatch ? parenMatch[1].toUpperCase() : 'BIRRAVERDE STREAM',
+      logoSrc: '/assets/isotipo.png',
+      invertWhite: false,
+      lightBadge: false
+    };
+  }
+
+  return {
+    title: rawCat || 'TRIVIA EN VIVO • BIRRAVERDE',
+    sub: 'BIRRAVERDE STREAM',
+    logoSrc: '/assets/isotipo.png',
+    invertWhite: false,
+    lightBadge: false
+  };
+}
 
 const quizOptionEls = {
   A: {
@@ -2442,12 +2503,12 @@ let lastQuizCorrectRevealedState = false;
 // MOTOR DE AUDIO REAL PARA CONCURSO DE PREGUNTAS (MP3 DE ESTUDIO)
 // ============================================================
 const OBS_QUIZ_SFX_CONFIG = {
-  buzz: { url: '/assets/sfx/buzzer-alert.mp3', volume: 0.85, maxDurationMs: 1700 },
-  rebound: { url: '/assets/sfx/rebound-alert.mp3', volume: 0.85, maxDurationMs: 2400 },
-  check: { url: '/assets/sfx/answer-correct.mp3', volume: 0.92, maxDurationMs: 3200 },
-  fail: { url: '/assets/sfx/answer-wrong.mp3', volume: 0.92, maxDurationMs: 2600 },
-  tick: { url: '/assets/sfx/countdown-tick.mp3', volume: 0.55, maxDurationMs: 300 },
-  winner: { url: '/assets/sfx/winner-fanfare.mp3', volume: 0.95, maxDurationMs: 4500 }
+  buzz: { url: '/assets/sfx/buzzer-alert.mp3?v=2', volume: 0.9, maxDurationMs: 2600 },
+  rebound: { url: '/assets/sfx/rebound-alert.mp3?v=2', volume: 0.85, maxDurationMs: 2200 },
+  check: { url: '/assets/sfx/answer-correct.mp3?v=2', volume: 0.92, maxDurationMs: 3200 },
+  fail: { url: '/assets/sfx/answer-wrong.mp3?v=2', volume: 0.92, maxDurationMs: 2800 },
+  tick: { url: '/assets/sfx/countdown-tick.mp3?v=2', volume: 0.72, maxDurationMs: 800 },
+  winner: { url: '/assets/sfx/winner-fanfare.mp3?v=2', volume: 0.95, maxDurationMs: 4200 }
 };
 
 const obsQuizSfxInstances = {};
@@ -2558,9 +2619,22 @@ function updateMillionaireQuizHud(quizState, quizGameState = null) {
 
   millionaireQuizHud.classList.toggle('is-boolean-mode', isBoolean);
 
-  // Categoría / Ronda superior
+  // Logo del Juego + Nombre Destacado + Sub-etiqueta
+  const headerMeta = resolveObsQuizHeaderMeta(quizState);
   if (quizObsCategoryText) {
-    quizObsCategoryText.textContent = quizState.category || '¿QUIÉN QUIERE SER MILLONARIO? • BIRRAVERDE';
+    quizObsCategoryText.textContent = headerMeta.title;
+  }
+  if (quizObsCategorySub) {
+    quizObsCategorySub.textContent = headerMeta.sub;
+  }
+  if (quizObsGameLogo) {
+    if (quizObsGameLogo.getAttribute('src') !== headerMeta.logoSrc) {
+      quizObsGameLogo.setAttribute('src', headerMeta.logoSrc);
+    }
+    quizObsGameLogo.classList.toggle('is-invert-white', !!headerMeta.invertWhite);
+  }
+  if (quizObsGameLogoWrap) {
+    quizObsGameLogoWrap.classList.toggle('is-light-badge', !!headerMeta.lightBadge);
   }
 
   // Etiqueta de estado
