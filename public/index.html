@@ -3029,10 +3029,14 @@
                   <span class="text-[10px] font-mono text-gray-400">watch?v=... o playlist?list=...</span>
                 </label>
                 <div class="flex items-center gap-2">
-                  <input type="url" id="input-music-youtube-url" placeholder="https://www.youtube.com/playlist?list=... o https://youtu.be/..." class="flex-1 min-w-0 bg-cyber-dark border border-cyber-border focus:border-cyber-green rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-white font-mono focus:outline-none transition-colors">
+                  <input type="url" id="input-music-youtube-url" placeholder="https://www.youtube.com/watch?v=...&list=... o playlist?list=..." class="flex-1 min-w-0 bg-cyber-dark border border-cyber-border focus:border-cyber-green rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-white font-mono focus:outline-none transition-colors">
                   <button type="button" id="btn-music-youtube-paste" class="px-3 py-2.5 rounded-xl bg-cyber-dark border border-cyber-border hover:border-cyber-green text-gray-300 hover:text-cyber-green text-xs font-chakra font-bold transition-all cursor-pointer shrink-0 flex items-center gap-1" title="Pegar link desde el portapapeles">
                     <i data-lucide="clipboard-paste" class="w-4 h-4"></i>
                     <span class="hidden sm:inline">Pegar</span>
+                  </button>
+                  <button type="button" id="btn-music-youtube-analyze" class="px-3 py-2.5 rounded-xl bg-cyber-green/15 border border-cyber-green/50 hover:bg-cyber-green/25 text-cyber-green text-xs font-chakra font-bold transition-all cursor-pointer shrink-0 flex items-center gap-1" title="Buscar y cargar todos los temas del enlace">
+                    <i data-lucide="search" class="w-4 h-4"></i>
+                    <span class="hidden sm:inline">Buscar</span>
                   </button>
                 </div>
               </div>
@@ -3040,8 +3044,11 @@
               <!-- Indicador mientras analiza un link de YouTube / Playlist -->
               <div id="music-youtube-preview-loading" class="hidden bg-black/45 border border-amber-500/40 rounded-xl p-3 items-center gap-2.5 text-xs font-mono text-amber-300">
                 <span class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping shrink-0"></span>
-                <span>Analizando enlace de YouTube y obteniendo lista de temas...</span>
+                <span>Analizando enlace de YouTube y obteniendo lista completa de temas...</span>
               </div>
+
+              <!-- Aviso cuando un enlace con playlist no se pudo leer completa (ej. privada) -->
+              <div id="music-youtube-playlist-warning" class="hidden bg-amber-500/10 border border-amber-500/50 rounded-xl p-2.5 text-[11px] font-mono text-amber-300"></div>
 
               <!-- Vista Previa Rápida Automática (VIDEO INDIVIDUAL) -->
               <div id="music-youtube-preview-card" class="hidden bg-black/45 border border-cyber-green/40 rounded-xl p-3 items-center gap-3">
@@ -3068,13 +3075,18 @@
                     <img id="music-youtube-playlist-thumb" src="/assets/music-default-cover.svg" alt="Playlist Cover" class="w-full h-full object-cover">
                   </div>
                   <div class="min-w-0 flex-1 space-y-0.5">
-                    <div class="flex items-center gap-1.5 flex-wrap">
-                      <span class="px-1.5 py-0.5 rounded bg-cyber-green/20 text-cyber-green text-[9px] font-mono font-extrabold uppercase">
-                        📋 PLAYLIST DETECTADA
-                      </span>
-                      <span id="music-youtube-playlist-count-badge" class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[9px] font-mono font-bold uppercase">
-                        0 TEMAS
-                      </span>
+                    <div class="flex items-center justify-between gap-1.5 flex-wrap">
+                      <div class="flex items-center gap-1.5 flex-wrap">
+                        <span class="px-1.5 py-0.5 rounded bg-cyber-green/20 text-cyber-green text-[9px] font-mono font-extrabold uppercase">
+                          📋 PLAYLIST COMPLETA DETECTADA
+                        </span>
+                        <span id="music-youtube-playlist-count-badge" class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[9px] font-mono font-bold uppercase">
+                          0 TEMAS
+                        </span>
+                      </div>
+                      <button type="button" id="btn-youtube-pl-only-video" class="hidden px-2 py-0.5 rounded bg-white/5 border border-cyber-border hover:border-amber-400 text-[9px] font-mono text-gray-300 hover:text-amber-300 cursor-pointer transition-colors" title="Ignorar la playlist y descargar solo el video del enlace">
+                        Solo 1 tema
+                      </button>
                     </div>
                     <p id="music-youtube-playlist-title" class="text-xs sm:text-sm font-rajdhani font-extrabold text-white truncate">
                       Playlist de YouTube
@@ -3085,37 +3097,48 @@
                   </div>
                 </div>
 
-                <!-- Opción para crear una nueva playlist con el nombre de YouTube -->
-                <div class="bg-cyber-dark/80 border border-cyber-border rounded-lg p-2.5 space-y-2">
-                  <label class="flex items-center gap-2 text-[11px] font-chakra font-bold text-cyber-green cursor-pointer select-none">
-                    <input type="checkbox" id="check-youtube-create-new-playlist" checked class="accent-[#00ff66] w-3.5 h-3.5 cursor-pointer">
-                    <span>Crear nueva playlist con este nombre</span>
+                <!-- Opción destacada para crear una nueva playlist con todos los temas del enlace -->
+                <div class="bg-cyber-green/5 border border-cyber-green/40 rounded-lg p-2.5 space-y-2">
+                  <label class="flex items-center gap-2 text-xs font-chakra font-bold text-cyber-green cursor-pointer select-none">
+                    <input type="checkbox" id="check-youtube-create-new-playlist" checked class="accent-[#00ff66] w-4 h-4 cursor-pointer shrink-0">
+                    <span>Crear nueva playlist con todos los temas de este enlace</span>
                   </label>
                   <input
                     type="text"
                     id="input-youtube-new-playlist-name"
                     placeholder="Nombre de la nueva playlist..."
-                    class="w-full bg-black/50 border border-cyber-border focus:border-cyber-green rounded-lg px-2.5 py-1.5 text-xs text-white font-rajdhani font-bold focus:outline-none"
+                    class="w-full bg-black/60 border border-cyber-green/40 focus:border-cyber-green rounded-lg px-2.5 py-1.5 text-xs text-white font-rajdhani font-bold focus:outline-none"
+                  >
+                  <p class="text-[10px] font-mono text-gray-400">
+                    Si desmarcas esta opción, los temas seleccionados se agregarán a la playlist destino de abajo.
+                  </p>
+                </div>
+
+                <!-- Controles de selección y buscador de temas dentro de la playlist -->
+                <div class="space-y-1.5">
+                  <div class="flex items-center justify-between gap-2 text-[10px] font-mono">
+                    <span id="music-youtube-playlist-selected-count" class="text-gray-300 font-bold">
+                      0 temas seleccionados para descargar
+                    </span>
+                    <div class="flex items-center gap-1.5">
+                      <button type="button" id="btn-youtube-pl-select-all" class="px-2 py-0.5 rounded bg-cyber-dark border border-cyber-border hover:border-cyber-green text-gray-300 hover:text-cyber-green cursor-pointer transition-colors">
+                        Todos
+                      </button>
+                      <button type="button" id="btn-youtube-pl-select-none" class="px-2 py-0.5 rounded bg-cyber-dark border border-cyber-border hover:border-red-400 text-gray-300 hover:text-red-300 cursor-pointer transition-colors">
+                        Ninguno
+                      </button>
+                    </div>
+                  </div>
+                  <input
+                    type="text"
+                    id="input-youtube-pl-filter"
+                    placeholder="Filtrar temas encontrados en esta playlist..."
+                    class="w-full bg-cyber-dark/90 border border-cyber-border focus:border-cyber-green rounded-lg px-2.5 py-1.5 text-[11px] text-white font-mono focus:outline-none"
                   >
                 </div>
 
-                <!-- Controles de selección de temas -->
-                <div class="flex items-center justify-between gap-2 text-[10px] font-mono">
-                  <span id="music-youtube-playlist-selected-count" class="text-gray-300 font-bold">
-                    0 temas seleccionados para descargar
-                  </span>
-                  <div class="flex items-center gap-1.5">
-                    <button type="button" id="btn-youtube-pl-select-all" class="px-2 py-0.5 rounded bg-cyber-dark border border-cyber-border hover:border-cyber-green text-gray-300 hover:text-cyber-green cursor-pointer transition-colors">
-                      Todos
-                    </button>
-                    <button type="button" id="btn-youtube-pl-select-none" class="px-2 py-0.5 rounded bg-cyber-dark border border-cyber-border hover:border-red-400 text-gray-300 hover:text-red-300 cursor-pointer transition-colors">
-                      Ninguno
-                    </button>
-                  </div>
-                </div>
-
-                <!-- Lista scrolleable con cada tema que se va a descargar -->
-                <div id="music-youtube-playlist-items" class="max-h-60 overflow-y-auto space-y-1.5 pr-1"></div>
+                <!-- Lista scrolleable con TODOS los temas detectados en la playlist -->
+                <div id="music-youtube-playlist-items" class="max-h-80 overflow-y-auto space-y-1.5 pr-1"></div>
               </div>
 
               <!-- Campos opcionales para personalizar Nombre / Artista + Playlist destino -->

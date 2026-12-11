@@ -6302,7 +6302,9 @@ const textMusicHideHud = document.getElementById('text-music-hide-hud');
 // Elementos del Convertidor YouTube a MP3 (Video Individual y Playlist Completa)
 const inputMusicYoutubeUrl = document.getElementById('input-music-youtube-url');
 const btnMusicYoutubePaste = document.getElementById('btn-music-youtube-paste');
+const btnMusicYoutubeAnalyze = document.getElementById('btn-music-youtube-analyze');
 const musicYoutubePreviewLoading = document.getElementById('music-youtube-preview-loading');
+const musicYoutubePlaylistWarning = document.getElementById('music-youtube-playlist-warning');
 const musicYoutubePreviewCard = document.getElementById('music-youtube-preview-card');
 const musicYoutubePreviewThumb = document.getElementById('music-youtube-preview-thumb');
 const musicYoutubePreviewTitle = document.getElementById('music-youtube-preview-title');
@@ -6312,11 +6314,13 @@ const musicYoutubePlaylistThumb = document.getElementById('music-youtube-playlis
 const musicYoutubePlaylistTitle = document.getElementById('music-youtube-playlist-title');
 const musicYoutubePlaylistChannel = document.getElementById('music-youtube-playlist-channel');
 const musicYoutubePlaylistCountBadge = document.getElementById('music-youtube-playlist-count-badge');
+const btnYoutubePlOnlyVideo = document.getElementById('btn-youtube-pl-only-video');
 const checkYoutubeCreateNewPlaylist = document.getElementById('check-youtube-create-new-playlist');
 const inputYoutubeNewPlaylistName = document.getElementById('input-youtube-new-playlist-name');
 const musicYoutubePlaylistSelectedCount = document.getElementById('music-youtube-playlist-selected-count');
 const btnYoutubePlSelectAll = document.getElementById('btn-youtube-pl-select-all');
 const btnYoutubePlSelectNone = document.getElementById('btn-youtube-pl-select-none');
+const inputYoutubePlFilter = document.getElementById('input-youtube-pl-filter');
 const musicYoutubePlaylistItems = document.getElementById('music-youtube-playlist-items');
 const musicYoutubeSingleFields = document.getElementById('music-youtube-single-fields');
 const musicYoutubeTargetPlaylistRow = document.getElementById('music-youtube-target-playlist-row');
@@ -6888,9 +6892,39 @@ if (btnSubmitMusicUpload) {
 // ============================================================
 let youtubePreviewDebounceTimer = null;
 let lastPreviewedYoutubeUrl = '';
+let activeYoutubePreviewPromise = null;
+let activeYoutubePreviewKey = '';
+let youtubePreviewRequestSeq = 0;
 let detectedYoutubePlaylist = null;
 let isYoutubeBatchDownloading = false;
 let youtubeBatchCancelled = false;
+
+function isValidYouTubeInput(url) {
+  const s = String(url || '').trim();
+  if (!s) return false;
+  return s.includes('youtube.com')
+    || s.includes('youtu.be')
+    || /^[a-zA-Z0-9_-]{11}$/.test(s)
+    || /^(?:PL|UU|FL|LP|OLAK5uy_|RD)[a-zA-Z0-9_-]{4,}$/.test(s);
+}
+
+function hasYouTubePlaylistHint(url) {
+  const s = String(url || '').trim();
+  return /[?&]list=[a-zA-Z0-9_-]{2,}/.test(s)
+    || /^(?:PL|UU|FL|LP|OLAK5uy_|RD)[a-zA-Z0-9_-]{4,}$/.test(s);
+}
+
+function setYoutubePlaylistWarning(msg) {
+  if (!musicYoutubePlaylistWarning) return;
+  const text = String(msg || '').trim();
+  if (!text) {
+    musicYoutubePlaylistWarning.textContent = '';
+    musicYoutubePlaylistWarning.classList.add('hidden');
+  } else {
+    musicYoutubePlaylistWarning.textContent = `⚠️ ${text}`;
+    musicYoutubePlaylistWarning.classList.remove('hidden');
+  }
+}
 
 function formatTrackDurationMini(sec) {
   const s = Math.max(0, Math.round(Number(sec) || 0));
@@ -6928,6 +6962,7 @@ function syncYoutubePlaylistTargetUi() {
     musicYoutubeTargetPlaylistRow.classList.toggle('opacity-45', createNew);
     musicYoutubeTargetPlaylistRow.classList.toggle('pointer-events-none', createNew);
   }
+  updateYoutubePlaylistSelectionSummary();
 }
 
 function updateYoutubePlaylistSelectionSummary() {
@@ -6940,15 +6975,33 @@ function updateYoutubePlaylistSelectionSummary() {
 
   const total = detectedYoutubePlaylist.items.length;
   const selectedCount = detectedYoutubePlaylist.items.filter(it => it.selected !== false).length;
+  const createNew = Boolean(checkYoutubeCreateNewPlaylist && checkYoutubeCreateNewPlaylist.checked);
 
   if (musicYoutubePlaylistSelectedCount) {
     musicYoutubePlaylistSelectedCount.textContent = `${selectedCount} de ${total} tema${total === 1 ? '' : 's'} seleccionado${selectedCount === 1 ? '' : 's'}`;
   }
   if (textSubmitMusicYoutube && !isYoutubeBatchDownloading) {
-    textSubmitMusicYoutube.textContent = selectedCount > 0
-      ? `DESCARGAR PLAYLIST COMPLETA (${selectedCount} ${selectedCount === 1 ? 'TEMA' : 'TEMAS'})`
-      : 'SELECCIONA AL MENOS 1 TEMA PARA DESCARGAR';
+    if (selectedCount === 0) {
+      textSubmitMusicYoutube.textContent = 'SELECCIONA AL MENOS 1 TEMA PARA DESCARGAR';
+    } else if (createNew) {
+      textSubmitMusicYoutube.textContent = `CREAR PLAYLIST Y DESCARGAR (${selectedCount} ${selectedCount === 1 ? 'TEMA' : 'TEMAS'})`;
+    } else {
+      textSubmitMusicYoutube.textContent = `DESCARGAR PLAYLIST COMPLETA (${selectedCount} ${selectedCount === 1 ? 'TEMA' : 'TEMAS'})`;
+    }
   }
+}
+
+function applyYoutubePlaylistFilter() {
+  if (!musicYoutubePlaylistItems) return;
+  const query = String((inputYoutubePlFilter && inputYoutubePlFilter.value) || '').trim().toLowerCase();
+  musicYoutubePlaylistItems.querySelectorAll('[data-yt-row]').forEach((row) => {
+    if (!query) {
+      row.classList.remove('hidden');
+      return;
+    }
+    const haystack = (row.getAttribute('data-yt-search') || '').toLowerCase();
+    row.classList.toggle('hidden', !haystack.includes(query));
+  });
 }
 
 function setYoutubePlaylistRowStatus(videoId, state, label, titleHint = '') {
@@ -6996,9 +7049,13 @@ function renderYoutubePlaylistPreview(plInfo) {
     items: (plInfo.items || []).map(item => ({ ...item, selected: true }))
   };
 
+  setYoutubePlaylistWarning('');
   setYoutubeSinglePreviewVisible(false);
   if (musicYoutubePlaylistCard) musicYoutubePlaylistCard.classList.remove('hidden');
 
+  if (btnYoutubePlOnlyVideo) {
+    btnYoutubePlOnlyVideo.classList.toggle('hidden', !plInfo.videoId);
+  }
   if (musicYoutubePlaylistThumb) {
     musicYoutubePlaylistThumb.src = plInfo.thumbnailUrl || DEFAULT_MUSIC_COVER;
     musicYoutubePlaylistThumb.onerror = () => { musicYoutubePlaylistThumb.src = DEFAULT_MUSIC_COVER; };
@@ -7015,12 +7072,17 @@ function renderYoutubePlaylistPreview(plInfo) {
   if (inputYoutubeNewPlaylistName) {
     inputYoutubeNewPlaylistName.value = plInfo.playlistTitle || 'Playlist YouTube';
   }
+  if (inputYoutubePlFilter) {
+    inputYoutubePlFilter.value = '';
+  }
 
   if (musicYoutubePlaylistItems) {
     musicYoutubePlaylistItems.innerHTML = '';
+    const fragment = document.createDocumentFragment();
     detectedYoutubePlaylist.items.forEach((item, idx) => {
       const row = document.createElement('label');
       row.setAttribute('data-yt-row', item.videoId);
+      row.setAttribute('data-yt-search', `${item.title || ''} ${item.artist || ''} ${item.rawTitle || ''}`);
       row.className = 'flex items-center gap-2 p-2 rounded-lg bg-cyber-dark/80 border border-cyber-border/70 hover:border-cyber-green/50 transition-colors cursor-pointer';
 
       const durLabel = formatTrackDurationMini(item.duration);
@@ -7031,8 +7093,8 @@ function renderYoutubePlaylistPreview(plInfo) {
 
       row.innerHTML = `
         <input type="checkbox" class="yt-pl-item-check accent-[#00ff66] w-3.5 h-3.5 shrink-0 cursor-pointer" data-yt-vid="${item.videoId}" checked>
-        <span class="text-[10px] font-mono text-gray-500 w-5 text-right shrink-0">${idx + 1}.</span>
-        <img src="${item.thumbnailUrl || DEFAULT_MUSIC_COVER}" alt="" class="w-8 h-8 rounded object-cover border border-cyber-border shrink-0 bg-black" onerror="this.src='${DEFAULT_MUSIC_COVER}'">
+        <span class="text-[10px] font-mono text-gray-500 w-6 text-right shrink-0">${idx + 1}.</span>
+        <img src="${item.thumbnailUrl || DEFAULT_MUSIC_COVER}" alt="" loading="lazy" class="w-8 h-8 rounded object-cover border border-cyber-border shrink-0 bg-black" onerror="this.src='${DEFAULT_MUSIC_COVER}'">
         <div class="min-w-0 flex-1">
           <p class="yt-pl-title text-xs font-rajdhani font-bold text-white truncate"></p>
           <p class="yt-pl-artist text-[10px] font-mono text-gray-400 truncate"></p>
@@ -7054,24 +7116,38 @@ function renderYoutubePlaylistPreview(plInfo) {
         });
       }
 
-      musicYoutubePlaylistItems.appendChild(row);
+      fragment.appendChild(row);
     });
+    musicYoutubePlaylistItems.appendChild(fragment);
   }
 
   syncYoutubePlaylistTargetUi();
-  updateYoutubePlaylistSelectionSummary();
 }
 
 function clearYoutubePlaylistPreview() {
   detectedYoutubePlaylist = null;
   if (musicYoutubePlaylistCard) musicYoutubePlaylistCard.classList.add('hidden');
   if (musicYoutubePlaylistItems) musicYoutubePlaylistItems.innerHTML = '';
+  if (btnYoutubePlOnlyVideo) btnYoutubePlOnlyVideo.classList.add('hidden');
+  if (inputYoutubePlFilter) inputYoutubePlFilter.value = '';
   syncYoutubePlaylistTargetUi();
-  updateYoutubePlaylistSelectionSummary();
 }
 
 if (checkYoutubeCreateNewPlaylist) {
   checkYoutubeCreateNewPlaylist.addEventListener('change', syncYoutubePlaylistTargetUi);
+}
+
+if (inputYoutubePlFilter) {
+  inputYoutubePlFilter.addEventListener('input', applyYoutubePlaylistFilter);
+}
+
+if (btnYoutubePlOnlyVideo) {
+  btnYoutubePlOnlyVideo.addEventListener('click', () => {
+    if (isYoutubeBatchDownloading || !inputMusicYoutubeUrl) return;
+    const rawUrl = inputMusicYoutubeUrl.value.trim();
+    if (!rawUrl) return;
+    fetchAndRenderYouTubePreview(rawUrl, { force: true, onlyVideo: true });
+  });
 }
 
 if (btnYoutubePlSelectAll) {
@@ -7106,76 +7182,115 @@ if (btnCancelYoutubeBatch) {
   });
 }
 
-async function fetchAndRenderYouTubePreview(rawUrl) {
+async function fetchAndRenderYouTubePreview(rawUrl, options = {}) {
   const url = String(rawUrl || '').trim();
-  if (!url || (!url.includes('youtube.com') && !url.includes('youtu.be') && !/^[a-zA-Z0-9_-]{11}$/.test(url))) {
+  const force = Boolean(options && options.force);
+  const onlyVideo = Boolean(options && options.onlyVideo);
+  const requestKey = `${url}::${onlyVideo ? 'video' : 'auto'}`;
+
+  if (!isValidYouTubeInput(url)) {
     setYoutubePreviewLoadingVisible(false);
     setYoutubeSinglePreviewVisible(false);
+    setYoutubePlaylistWarning('');
     clearYoutubePlaylistPreview();
     lastPreviewedYoutubeUrl = '';
+    activeYoutubePreviewKey = '';
+    activeYoutubePreviewPromise = null;
     return null;
   }
-  if (url === lastPreviewedYoutubeUrl) {
+
+  // Si ya hay una consulta en vuelo para el MISMO enlace, esperar a que termine (evita caer en modo 1 tema!)
+  if (!force && activeYoutubePreviewPromise && activeYoutubePreviewKey === requestKey) {
+    return activeYoutubePreviewPromise;
+  }
+  if (!force && lastPreviewedYoutubeUrl === requestKey) {
     return detectedYoutubePlaylist || null;
   }
-  lastPreviewedYoutubeUrl = url;
+
+  const seq = ++youtubePreviewRequestSeq;
+  activeYoutubePreviewKey = requestKey;
+  lastPreviewedYoutubeUrl = requestKey;
 
   setYoutubePreviewLoadingVisible(true);
   setYoutubeSinglePreviewVisible(false);
+  setYoutubePlaylistWarning('');
   if (musicYoutubePlaylistCard) musicYoutubePlaylistCard.classList.add('hidden');
 
-  try {
-    const res = await fetch(`/api/music/youtube-info?url=${encodeURIComponent(url)}`);
-    if (!res.ok) {
-      let errMsg = '';
-      try {
-        const errData = await res.json();
-        errMsg = errData && errData.error ? errData.error : '';
-      } catch (e) {}
+  const taskPromise = (async () => {
+    try {
+      const qs = new URLSearchParams({ url });
+      if (onlyVideo) qs.set('onlyVideo', '1');
+      const res = await fetch(`/api/music/youtube-info?${qs.toString()}`);
+      if (seq !== youtubePreviewRequestSeq) return null;
+
+      if (!res.ok) {
+        let errMsg = '';
+        try {
+          const errData = await res.json();
+          errMsg = errData && errData.error ? errData.error : '';
+        } catch (e) {}
+        setYoutubePreviewLoadingVisible(false);
+        setYoutubeSinglePreviewVisible(false);
+        clearYoutubePlaylistPreview();
+        if (errMsg && hasYouTubePlaylistHint(url)) {
+          setYoutubePlaylistWarning(errMsg);
+          showToast(`⚠️ ${errMsg}`, 'error');
+        }
+        return null;
+      }
+
+      const info = await res.json();
+      if (seq !== youtubePreviewRequestSeq) return null;
+
+      setYoutubePreviewLoadingVisible(false);
+      if (!info || !info.success) return null;
+
+      if (info.isPlaylist && Array.isArray(info.items) && info.items.length > 0) {
+        renderYoutubePlaylistPreview(info);
+        showToast(`📋 Playlist detectada: "${info.playlistTitle}" (${info.items.length} temas)`);
+        return detectedYoutubePlaylist;
+      }
+
+      clearYoutubePlaylistPreview();
+
+      if (info.playlistWarning) {
+        setYoutubePlaylistWarning(info.playlistWarning);
+        showToast(`⚠️ ${info.playlistWarning}`, 'error');
+      }
+
+      if (musicYoutubePreviewThumb) {
+        musicYoutubePreviewThumb.src = info.thumbnailUrl || DEFAULT_MUSIC_COVER;
+        musicYoutubePreviewThumb.onerror = () => { musicYoutubePreviewThumb.src = DEFAULT_MUSIC_COVER; };
+      }
+      if (musicYoutubePreviewTitle) {
+        musicYoutubePreviewTitle.textContent = info.title || 'Canción de YouTube';
+      }
+      if (musicYoutubePreviewArtist) {
+        musicYoutubePreviewArtist.textContent = info.artist || 'YouTube Music';
+      }
+      if (inputMusicYoutubeTitle && !inputMusicYoutubeTitle.value.trim()) {
+        inputMusicYoutubeTitle.placeholder = info.title || 'Se autodetecta de YouTube...';
+      }
+      if (inputMusicYoutubeArtist && !inputMusicYoutubeArtist.value.trim()) {
+        inputMusicYoutubeArtist.placeholder = info.artist || 'Se autodetecta de YouTube...';
+      }
+      setYoutubeSinglePreviewVisible(true);
+      return info;
+    } catch (e) {
+      if (seq !== youtubePreviewRequestSeq) return null;
       setYoutubePreviewLoadingVisible(false);
       setYoutubeSinglePreviewVisible(false);
       clearYoutubePlaylistPreview();
-      if (errMsg && url.includes('list=')) {
-        showToast(`⚠️ ${errMsg}`, 'error');
-      }
       return null;
+    } finally {
+      if (activeYoutubePreviewKey === requestKey) {
+        activeYoutubePreviewPromise = null;
+      }
     }
-    const info = await res.json();
-    setYoutubePreviewLoadingVisible(false);
-    if (!info || !info.success) return null;
+  })();
 
-    if (info.isPlaylist && Array.isArray(info.items) && info.items.length > 0) {
-      renderYoutubePlaylistPreview(info);
-      showToast(`📋 Playlist detectada: "${info.playlistTitle}" (${info.items.length} temas)`);
-      return detectedYoutubePlaylist;
-    }
-
-    clearYoutubePlaylistPreview();
-
-    if (musicYoutubePreviewThumb) {
-      musicYoutubePreviewThumb.src = info.thumbnailUrl || DEFAULT_MUSIC_COVER;
-      musicYoutubePreviewThumb.onerror = () => { musicYoutubePreviewThumb.src = DEFAULT_MUSIC_COVER; };
-    }
-    if (musicYoutubePreviewTitle) {
-      musicYoutubePreviewTitle.textContent = info.title || 'Canción de YouTube';
-    }
-    if (musicYoutubePreviewArtist) {
-      musicYoutubePreviewArtist.textContent = info.artist || 'YouTube Music';
-    }
-    if (inputMusicYoutubeTitle && !inputMusicYoutubeTitle.value.trim()) {
-      inputMusicYoutubeTitle.placeholder = info.title || 'Se autodetecta de YouTube...';
-    }
-    if (inputMusicYoutubeArtist && !inputMusicYoutubeArtist.value.trim()) {
-      inputMusicYoutubeArtist.placeholder = info.artist || 'Se autodetecta de YouTube...';
-    }
-    setYoutubeSinglePreviewVisible(true);
-    return info;
-  } catch (e) {
-    setYoutubePreviewLoadingVisible(false);
-    setYoutubeSinglePreviewVisible(false);
-    clearYoutubePlaylistPreview();
-    return null;
-  }
+  activeYoutubePreviewPromise = taskPromise;
+  return taskPromise;
 }
 
 function probeUploadedTrackDurationSilently(track) {
@@ -7197,9 +7312,26 @@ function probeUploadedTrackDurationSilently(track) {
   } catch (e) {}
 }
 
-function createPlaylistAsync(name) {
+async function createPlaylistAsync(name) {
+  const cleanName = String(name || '').trim() || 'Playlist YouTube';
+
+  // 1. Vía REST autenticada (inmediata y confiable aunque el socket esté reconectando)
+  try {
+    const res = await fetch('/api/music/playlists', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: cleanName })
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.success && data.playlist && data.playlist.id) {
+        return data.playlist;
+      }
+    }
+  } catch (e) {}
+
+  // 2. Respaldo vía Socket.IO
   return new Promise((resolve) => {
-    const cleanName = String(name || '').trim() || 'Playlist YouTube';
     let done = false;
     const timer = setTimeout(() => {
       if (!done) {
@@ -7226,14 +7358,15 @@ if (inputMusicYoutubeUrl) {
     if (youtubePreviewDebounceTimer) clearTimeout(youtubePreviewDebounceTimer);
     youtubePreviewDebounceTimer = setTimeout(() => {
       fetchAndRenderYouTubePreview(inputMusicYoutubeUrl.value);
-    }, 320);
+    }, 280);
   });
 
   inputMusicYoutubeUrl.addEventListener('paste', () => {
     if (isYoutubeBatchDownloading) return;
+    if (youtubePreviewDebounceTimer) clearTimeout(youtubePreviewDebounceTimer);
     setTimeout(() => {
       fetchAndRenderYouTubePreview(inputMusicYoutubeUrl.value);
-    }, 60);
+    }, 50);
   });
 
   inputMusicYoutubeUrl.addEventListener('keydown', (e) => {
@@ -7253,8 +7386,7 @@ if (btnMusicYoutubePaste && inputMusicYoutubeUrl) {
       const clipText = await navigator.clipboard.readText();
       if (clipText && clipText.trim()) {
         inputMusicYoutubeUrl.value = clipText.trim();
-        lastPreviewedYoutubeUrl = '';
-        fetchAndRenderYouTubePreview(clipText.trim());
+        fetchAndRenderYouTubePreview(clipText.trim(), { force: true });
         showToast('📋 Link de YouTube pegado');
       } else {
         inputMusicYoutubeUrl.focus();
@@ -7263,6 +7395,19 @@ if (btnMusicYoutubePaste && inputMusicYoutubeUrl) {
       inputMusicYoutubeUrl.focus();
       showToast('⚠️ Pega el link con Ctrl+V en el campo', 'error');
     }
+  });
+}
+
+if (btnMusicYoutubeAnalyze && inputMusicYoutubeUrl) {
+  btnMusicYoutubeAnalyze.addEventListener('click', () => {
+    if (isYoutubeBatchDownloading) return;
+    const rawUrl = inputMusicYoutubeUrl.value.trim();
+    if (!rawUrl) {
+      showToast('⚠️ Pega un enlace de video o playlist de YouTube primero', 'error');
+      inputMusicYoutubeUrl.focus();
+      return;
+    }
+    fetchAndRenderYouTubePreview(rawUrl, { force: true });
   });
 }
 
@@ -7277,9 +7422,15 @@ if (btnSubmitMusicYoutube) {
       return;
     }
 
-    // Si pegó un link de playlist y apretó el botón antes de que terminara el preview, cargar la lista primero
-    if (youtubeUrl.includes('list=') && (!detectedYoutubePlaylist || youtubeUrl !== lastPreviewedYoutubeUrl)) {
-      await fetchAndRenderYouTubePreview(youtubeUrl);
+    // Si hay un análisis en curso, esperar siempre a que termine antes de decidir modo playlist vs 1 tema
+    if (activeYoutubePreviewPromise) {
+      await activeYoutubePreviewPromise;
+    }
+
+    // Si pegó un link de playlist y todavía no se cargó la lista (y no eligió explícitamente "Solo 1 tema"), cargarla primero
+    const explicitlySingle = lastPreviewedYoutubeUrl === `${youtubeUrl}::video`;
+    if (hasYouTubePlaylistHint(youtubeUrl) && !explicitlySingle && (!detectedYoutubePlaylist || lastPreviewedYoutubeUrl !== `${youtubeUrl}::auto`)) {
+      await fetchAndRenderYouTubePreview(youtubeUrl, { force: true });
     }
 
     // ========================================================
@@ -7317,7 +7468,7 @@ if (btnSubmitMusicYoutube) {
         || 'playlist-default';
 
       try {
-        // Si marcó "Crear nueva playlist con este nombre", crearla primero
+        // Si marcó "Crear nueva playlist con todos los temas de este enlace", crearla primero
         if (checkYoutubeCreateNewPlaylist && checkYoutubeCreateNewPlaylist.checked) {
           const desiredName = (inputYoutubeNewPlaylistName && inputYoutubeNewPlaylistName.value.trim())
             || detectedYoutubePlaylist.playlistTitle
@@ -7326,10 +7477,11 @@ if (btnSubmitMusicYoutube) {
             musicYoutubeStatusText.textContent = `📁 Creando playlist "${desiredName}"...`;
           }
           const createdPl = await createPlaylistAsync(desiredName);
-          if (createdPl && createdPl.id) {
-            targetPlaylistId = createdPl.id;
-            showToast(`📁 Playlist "${createdPl.name}" creada. Iniciando descargas...`);
+          if (!createdPl || !createdPl.id) {
+            throw new Error(`No se pudo crear la nueva playlist "${desiredName}". Intenta de nuevo.`);
           }
+          targetPlaylistId = createdPl.id;
+          showToast(`📁 Playlist "${createdPl.name}" creada. Descargando ${selectedItems.length} temas...`);
         }
 
         let downloadedCount = 0;

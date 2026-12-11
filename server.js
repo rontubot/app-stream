@@ -3312,18 +3312,22 @@ function extractYouTubePlaylistId(rawUrl) {
   const str = String(rawUrl || '').trim();
   if (!str) return null;
 
+  if (/^(?:PL|UU|FL|LP|OLAK5uy_|RD)[a-zA-Z0-9_-]{4,}$/.test(str)) {
+    return str;
+  }
+
   try {
     const parsed = new URL(str.startsWith('http') ? str : `https://${str}`);
     const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
     if (host.endsWith('youtube.com') || host.endsWith('youtube-nocookie.com') || host === 'youtu.be') {
       const listParam = parsed.searchParams.get('list');
-      if (listParam && /^[a-zA-Z0-9_-]{10,}$/.test(listParam)) {
+      if (listParam && /^[a-zA-Z0-9_-]{2,}$/.test(listParam)) {
         return listParam;
       }
     }
   } catch (e) {}
 
-  const match = str.match(/[?&]list=([a-zA-Z0-9_-]{10,})/);
+  const match = str.match(/[?&]list=([a-zA-Z0-9_-]{2,})/);
   return match ? match[1] : null;
 }
 
@@ -3350,12 +3354,100 @@ function extractTextFromYtNode(node) {
   return '';
 }
 
+function extractLockupDurationText(lockup) {
+  const overlays = lockup?.contentImage?.thumbnailViewModel?.overlays;
+  if (!Array.isArray(overlays)) return '';
+  for (const ov of overlays) {
+    const badges = ov?.thumbnailBottomOverlayViewModel?.badges;
+    if (!Array.isArray(badges)) continue;
+    for (const b of badges) {
+      const txt = String(b?.thumbnailBadgeViewModel?.text || '').trim();
+      if (/^\d{1,2}:\d{2}(?::\d{2})?$/.test(txt)) return txt;
+    }
+  }
+  return '';
+}
+
+function extractLockupThumbnailUrl(lockup, videoId) {
+  const sources = lockup?.contentImage?.thumbnailViewModel?.image?.sources;
+  if (Array.isArray(sources) && sources.length > 0) {
+    const last = sources[sources.length - 1];
+    if (last && typeof last.url === 'string' && last.url.trim()) return last.url.trim();
+  }
+  return `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+}
+
+function extractLockupArtistText(lockup) {
+  const rows = lockup?.metadata?.lockupMetadataViewModel?.metadata?.contentMetadataViewModel?.metadataRows;
+  if (!Array.isArray(rows) || rows.length === 0) return '';
+  for (const row of rows) {
+    const parts = row?.metadataParts;
+    if (!Array.isArray(parts)) continue;
+    for (const part of parts) {
+      const txt = extractTextFromYtNode(part?.text);
+      if (txt && !/visualizaciones|views|hace\s+\d+|ago|reproducciones/i.test(txt)) {
+        return txt;
+      }
+    }
+  }
+  return '';
+}
+
+function isUnavailableYouTubeTitle(rawTitle) {
+  const lower = String(rawTitle || '').trim().toLowerCase();
+  return !lower
+    || lower === '[deleted video]'
+    || lower === '[private video]'
+    || lower === '[video eliminado]'
+    || lower === '[video privado]'
+    || lower === 'deleted video'
+    || lower === 'private video';
+}
+
+function pushYouTubePlaylistItem(resultState, { videoId, rawTitle, rawAuthor, duration, thumbnailUrl }) {
+  if (!videoId || !/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return;
+  if (resultState.seenIds.has(videoId)) return;
+  const cleanRawTitle = String(rawTitle || '').trim();
+  if (isUnavailableYouTubeTitle(cleanRawTitle)) return;
+
+  resultState.seenIds.add(videoId);
+  const authorFallback = String(rawAuthor || resultState.channelTitle || 'YouTube Music').trim();
+  const parsed = parseCleanYouTubeTitleAndArtist(cleanRawTitle, authorFallback);
+  resultState.items.push({
+    videoId,
+    title: parsed.title,
+    artist: parsed.artist,
+    rawTitle: cleanRawTitle,
+    rawAuthor: authorFallback,
+    duration: parseYouTubeDurationText(duration),
+    thumbnailUrl: thumbnailUrl || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`
+  });
+}
+
+const YT_SKIP_WALK_KEYS = new Set([
+  'menu',
+  'menuButton',
+  'loggingContext',
+  'loggingDirectives',
+  'trackingParams',
+  'serviceTrackingParams',
+  'topbar',
+  'footer',
+  'responseContext',
+  'frameworkUpdates',
+  'actionButtons',
+  'thumbnailHoverOverlayToggleActionsViewModel',
+  'accessibilityContext',
+  'lightColorPalette',
+  'darkColorPalette'
+]);
+
 function collectYouTubePlaylistDataFromTree(rootObj, resultState) {
   if (!rootObj || typeof rootObj !== 'object') return;
   const stack = [rootObj];
   let visited = 0;
 
-  while (stack.length > 0 && visited < 40000) {
+  while (stack.length > 0 && visited < 300000) {
     const node = stack.pop();
     visited++;
     if (!node || typeof node !== 'object') continue;
@@ -3367,62 +3459,124 @@ function collectYouTubePlaylistDataFromTree(rootObj, resultState) {
       continue;
     }
 
-    // Título / Autor de la playlist
+    // Título / Autor de la playlist (formatos clásico y ViewModel moderno 2025/2026)
     if (!resultState.playlistTitle) {
       if (node.playlistMetadataRenderer && node.playlistMetadataRenderer.title) {
         resultState.playlistTitle = String(node.playlistMetadataRenderer.title).trim();
       } else if (node.playlistHeaderRenderer && node.playlistHeaderRenderer.title) {
         resultState.playlistTitle = extractTextFromYtNode(node.playlistHeaderRenderer.title);
+      } else if (node.pageHeaderViewModel?.title?.dynamicTextViewModel?.text) {
+        resultState.playlistTitle = extractTextFromYtNode(node.pageHeaderViewModel.title.dynamicTextViewModel.text);
       } else if (node.pageHeaderRenderer && node.pageHeaderRenderer.pageTitle) {
         resultState.playlistTitle = String(node.pageHeaderRenderer.pageTitle).trim();
+      } else if (typeof node.title === 'string' && Array.isArray(node.contents) && node.playlistId) {
+        resultState.playlistTitle = node.title.trim();
       }
     }
     if (!resultState.channelTitle) {
       if (node.playlistHeaderRenderer && node.playlistHeaderRenderer.ownerText) {
         resultState.channelTitle = extractTextFromYtNode(node.playlistHeaderRenderer.ownerText);
-      }
-    }
-
-    // Video de playlist estándar (playlistVideoRenderer o playlistPanelVideoRenderer)
-    const renderer = node.playlistVideoRenderer || node.playlistPanelVideoRenderer;
-    if (renderer && renderer.videoId && /^[a-zA-Z0-9_-]{11}$/.test(renderer.videoId)) {
-      const vid = renderer.videoId;
-      if (!resultState.seenIds.has(vid)) {
-        const rawTitle = extractTextFromYtNode(renderer.title);
-        const rawAuthor = extractTextFromYtNode(renderer.shortBylineText) || extractTextFromYtNode(renderer.longBylineText) || resultState.channelTitle || 'YouTube Music';
-        const lowerTitle = rawTitle.toLowerCase();
-        const isUnavailable = !rawTitle || lowerTitle === '[deleted video]' || lowerTitle === '[private video]' || lowerTitle === '[video eliminado]' || lowerTitle === '[video privado]';
-        if (!isUnavailable) {
-          resultState.seenIds.add(vid);
-          const parsed = parseCleanYouTubeTitleAndArtist(rawTitle, rawAuthor);
-          const duration = parseYouTubeDurationText(renderer.lengthSeconds || extractTextFromYtNode(renderer.lengthText));
-          const thumbs = renderer.thumbnail && Array.isArray(renderer.thumbnail.thumbnails) ? renderer.thumbnail.thumbnails : [];
-          const bestThumb = thumbs.length > 0 ? thumbs[thumbs.length - 1].url : `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`;
-          resultState.items.push({
-            videoId: vid,
-            title: parsed.title,
-            artist: parsed.artist,
-            rawTitle,
-            rawAuthor,
-            duration,
-            thumbnailUrl: bestThumb || `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`
-          });
+      } else if (node.ownerName && Array.isArray(node.contents) && node.playlistId) {
+        resultState.channelTitle = extractTextFromYtNode(node.ownerName);
+      } else if (node.pageHeaderViewModel?.metadata?.contentMetadataViewModel?.metadataRows) {
+        const rows = node.pageHeaderViewModel.metadata.contentMetadataViewModel.metadataRows;
+        for (const row of rows) {
+          const parts = row?.metadataParts || [];
+          for (const part of parts) {
+            const avText = extractTextFromYtNode(part?.avatarStack?.avatarStackViewModel?.text);
+            if (avText) {
+              resultState.channelTitle = avText.replace(/^(?:de|by)\s+/i, '').trim();
+              break;
+            }
+          }
+          if (resultState.channelTitle) break;
         }
       }
     }
 
-    // Token de continuación para playlists con más de 100 temas o paginadas
+    // 1. Video de playlist clásico (playlistVideoRenderer o playlistPanelVideoRenderer)
+    const renderer = node.playlistVideoRenderer || node.playlistPanelVideoRenderer;
+    if (renderer && renderer.videoId && /^[a-zA-Z0-9_-]{11}$/.test(renderer.videoId)) {
+      const thumbs = renderer.thumbnail && Array.isArray(renderer.thumbnail.thumbnails) ? renderer.thumbnail.thumbnails : [];
+      const bestThumb = thumbs.length > 0 ? thumbs[thumbs.length - 1].url : '';
+      pushYouTubePlaylistItem(resultState, {
+        videoId: renderer.videoId,
+        rawTitle: extractTextFromYtNode(renderer.title),
+        rawAuthor: extractTextFromYtNode(renderer.shortBylineText) || extractTextFromYtNode(renderer.longBylineText),
+        duration: renderer.lengthSeconds || extractTextFromYtNode(renderer.lengthText),
+        thumbnailUrl: bestThumb
+      });
+    }
+
+    // 2. Video de playlist moderno (lockupViewModel usado por YouTube desde 2025/2026)
+    const lockup = node.lockupViewModel;
+    if (lockup && typeof lockup === 'object') {
+      const contentType = String(lockup.contentType || '');
+      const vid = String(lockup.contentId || '').trim();
+      const isVideoLockup = contentType === 'LOCKUP_CONTENT_TYPE_VIDEO'
+        || (!contentType && /^[a-zA-Z0-9_-]{11}$/.test(vid));
+      if (isVideoLockup && /^[a-zA-Z0-9_-]{11}$/.test(vid)) {
+        const rawTitle = extractTextFromYtNode(lockup.metadata?.lockupMetadataViewModel?.title);
+        const rawAuthor = extractLockupArtistText(lockup);
+        const durText = extractLockupDurationText(lockup);
+        const bestThumb = extractLockupThumbnailUrl(lockup, vid);
+        pushYouTubePlaylistItem(resultState, {
+          videoId: vid,
+          rawTitle,
+          rawAuthor,
+          duration: durText,
+          thumbnailUrl: bestThumb
+        });
+      }
+    }
+
+    // 3. Video de YouTube Music (musicResponsiveListItemRenderer)
+    const musicItem = node.musicResponsiveListItemRenderer;
+    if (musicItem && typeof musicItem === 'object') {
+      const vid = musicItem.playlistItemData?.videoId
+        || musicItem.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint?.videoId
+        || '';
+      if (vid && /^[a-zA-Z0-9_-]{11}$/.test(vid)) {
+        const flexCols = Array.isArray(musicItem.flexColumns) ? musicItem.flexColumns : [];
+        const rawTitle = extractTextFromYtNode(flexCols[0]?.musicResponsiveListItemFlexColumnRenderer?.text);
+        const rawAuthor = extractTextFromYtNode(flexCols[1]?.musicResponsiveListItemFlexColumnRenderer?.text);
+        const fixedCols = Array.isArray(musicItem.fixedColumns) ? musicItem.fixedColumns : [];
+        const durText = extractTextFromYtNode(fixedCols[0]?.musicResponsiveListItemFixedColumnRenderer?.text);
+        const thumbs = musicItem.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails || [];
+        const bestThumb = thumbs.length > 0 ? thumbs[thumbs.length - 1].url : '';
+        pushYouTubePlaylistItem(resultState, {
+          videoId: vid,
+          rawTitle,
+          rawAuthor,
+          duration: durText,
+          thumbnailUrl: bestThumb
+        });
+      }
+    }
+
+    // Tokens de continuación (clásicos y ViewModel modernos) para playlists grandes (+100 temas)
     if (node.continuationItemRenderer && node.continuationItemRenderer.continuationEndpoint) {
       const token = node.continuationItemRenderer.continuationEndpoint?.continuationCommand?.token;
       if (token && !resultState.seenTokens.has(token)) {
         resultState.seenTokens.add(token);
         resultState.nextTokens.push(token);
       }
+    } else if (node.continuationCommand && typeof node.continuationCommand.token === 'string') {
+      const reqType = String(node.continuationCommand.request || '');
+      if (!reqType || reqType === 'CONTINUATION_REQUEST_TYPE_BROWSE' || reqType === 'CONTINUATION_REQUEST_TYPE_WATCH_NEXT') {
+        const token = node.continuationCommand.token;
+        if (token && !resultState.seenTokens.has(token)) {
+          resultState.seenTokens.add(token);
+          resultState.nextTokens.push(token);
+        }
+      }
     }
 
     const keys = Object.keys(node);
     for (let i = keys.length - 1; i >= 0; i--) {
-      const val = node[keys[i]];
+      const key = keys[i];
+      if (YT_SKIP_WALK_KEYS.has(key)) continue;
+      const val = node[key];
       if (val && typeof val === 'object') {
         stack.push(val);
       }
@@ -3430,7 +3584,7 @@ function collectYouTubePlaylistDataFromTree(rootObj, resultState) {
   }
 }
 
-async function fetchYouTubePlaylistViaInnertube(playlistId, maxItems = 100) {
+async function fetchYouTubePlaylistViaInnertube(playlistId, maxItems = 250) {
   const browseId = playlistId.startsWith('VL') ? playlistId : `VL${playlistId}`;
   const state = {
     playlistTitle: '',
@@ -3469,14 +3623,16 @@ async function fetchYouTubePlaylistViaInnertube(playlistId, maxItems = 100) {
   const initialData = await postBrowse({ browseId });
   collectYouTubePlaylistDataFromTree(initialData, state);
 
-  // Seguir hasta 2 páginas de continuación si la playlist tiene muchos temas
+  // Seguir hasta 5 páginas de continuación si la playlist tiene más de 100 temas
   let pageCount = 0;
-  while (state.nextTokens.length > 0 && state.items.length < maxItems && pageCount < 2) {
+  while (state.nextTokens.length > 0 && state.items.length < maxItems && pageCount < 5) {
     const token = state.nextTokens.shift();
     pageCount++;
     try {
       const nextData = await postBrowse({ continuation: token });
+      const prevCount = state.items.length;
       collectYouTubePlaylistDataFromTree(nextData, state);
+      if (state.items.length === prevCount && state.nextTokens.length === 0) break;
     } catch (e) {
       break;
     }
@@ -3492,33 +3648,56 @@ async function fetchYouTubePlaylistViaInnertube(playlistId, maxItems = 100) {
   };
 }
 
-async function fetchYouTubePlaylistViaHtml(playlistId, maxItems = 100) {
-  const res = await fetch(`https://www.youtube.com/playlist?list=${encodeURIComponent(playlistId)}&hl=es`, {
+// Extractor vía /youtubei/v1/next (ideal para enlaces watch?v=...&list=... y Mix / Radio RD...)
+async function fetchYouTubePlaylistViaInnertubeNext(videoId, playlistId, maxItems = 250) {
+  if (!playlistId) return null;
+
+  const clientContext = {
+    client: {
+      clientName: 'WEB',
+      clientVersion: '2.20250201.00.00',
+      hl: 'es',
+      gl: 'AR'
+    }
+  };
+
+  const payload = { context: clientContext, playlistId };
+  if (videoId) payload.videoId = videoId;
+
+  const res = await fetch('https://www.youtube.com/youtubei/v1/next?prettyPrint=false', {
+    method: 'POST',
     headers: {
+      'Content-Type': 'application/json',
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-      'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
-      'Cookie': 'SOCS=CAI'
+      'Origin': 'https://www.youtube.com',
+      'Referer': videoId
+        ? `https://www.youtube.com/watch?v=${videoId}&list=${playlistId}`
+        : `https://www.youtube.com/playlist?list=${playlistId}`
     },
+    body: JSON.stringify(payload),
     signal: AbortSignal.timeout(12000)
   });
-  if (!res.ok) throw new Error(`Playlist HTML HTTP ${res.status}`);
-  const html = await res.text();
+  if (!res.ok) throw new Error(`Innertube next HTTP ${res.status}`);
+  const data = await res.json();
 
-  const markerMatch = html.match(/(?:var\s+ytInitialData|window\["ytInitialData"\])\s*=\s*(\{[\s\S]*?\});\s*(?:<\/script>|var\s|window\[)/);
-  if (!markerMatch || !markerMatch[1]) return null;
+  // Extraer EXCLUSIVAMENTE del panel de la playlist para no mezclar recomendaciones laterales
+  const playlistPanel = data?.contents?.twoColumnWatchNextResults?.playlist?.playlist
+    || data?.contents?.singleColumnWatchNextResults?.playlist?.playlist
+    || null;
+  if (!playlistPanel) return null;
 
-  const initialData = JSON.parse(markerMatch[1]);
   const state = {
-    playlistTitle: '',
-    channelTitle: '',
+    playlistTitle: String(playlistPanel.title || '').trim(),
+    channelTitle: extractTextFromYtNode(playlistPanel.ownerName),
     items: [],
     seenIds: new Set(),
     seenTokens: new Set(),
     nextTokens: []
   };
-  collectYouTubePlaylistDataFromTree(initialData, state);
 
+  collectYouTubePlaylistDataFromTree(playlistPanel, state);
   if (state.items.length === 0) return null;
+
   return {
     playlistId,
     playlistTitle: state.playlistTitle || 'Playlist de YouTube',
@@ -3528,26 +3707,83 @@ async function fetchYouTubePlaylistViaHtml(playlistId, maxItems = 100) {
   };
 }
 
-async function fetchYouTubePlaylistViaYtDlp(rawUrl, playlistId, maxItems = 100) {
+async function fetchYouTubePlaylistViaHtml(playlistId, maxItems = 250, videoId = null) {
+  const urlsToTry = [];
+  if (!/^RD/i.test(playlistId)) {
+    urlsToTry.push({ url: `https://www.youtube.com/playlist?list=${encodeURIComponent(playlistId)}&hl=es`, scopeToPanel: false });
+  }
+  if (videoId) {
+    urlsToTry.push({ url: `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}&list=${encodeURIComponent(playlistId)}&hl=es`, scopeToPanel: true });
+  }
+
+  for (const target of urlsToTry) {
+    try {
+      const res = await fetch(target.url, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+          'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
+          'Cookie': 'SOCS=CAI'
+        },
+        signal: AbortSignal.timeout(12000)
+      });
+      if (!res.ok) continue;
+      const html = await res.text();
+
+      const markerMatch = html.match(/(?:var\s+ytInitialData|window\["ytInitialData"\])\s*=\s*(\{[\s\S]*?\});\s*(?:<\/script>|var\s|window\[)/);
+      if (!markerMatch || !markerMatch[1]) continue;
+
+      const initialData = JSON.parse(markerMatch[1]);
+      const rootToScan = target.scopeToPanel
+        ? (initialData?.contents?.twoColumnWatchNextResults?.playlist?.playlist || null)
+        : initialData;
+      if (!rootToScan) continue;
+
+      const state = {
+        playlistTitle: target.scopeToPanel ? String(rootToScan.title || '').trim() : '',
+        channelTitle: target.scopeToPanel ? extractTextFromYtNode(rootToScan.ownerName) : '',
+        items: [],
+        seenIds: new Set(),
+        seenTokens: new Set(),
+        nextTokens: []
+      };
+      collectYouTubePlaylistDataFromTree(rootToScan, state);
+
+      if (state.items.length > 0) {
+        return {
+          playlistId,
+          playlistTitle: state.playlistTitle || 'Playlist de YouTube',
+          channelTitle: state.channelTitle || 'YouTube',
+          thumbnailUrl: state.items[0]?.thumbnailUrl || '',
+          items: state.items.slice(0, maxItems)
+        };
+      }
+    } catch (e) {}
+  }
+  return null;
+}
+
+async function fetchYouTubePlaylistViaYtDlp(rawUrl, playlistId, maxItems = 250, videoId = null) {
   const binPath = await ensureYtDlpBinary();
   if (!binPath) return null;
 
   const { execFile } = require('child_process');
-  const targetUrl = playlistId
-    ? `https://www.youtube.com/playlist?list=${playlistId}`
-    : rawUrl;
+  const isMixPlaylist = playlistId && /^RD/i.test(playlistId);
+  const targetUrl = (isMixPlaylist && videoId)
+    ? `https://www.youtube.com/watch?v=${videoId}&list=${playlistId}`
+    : (playlistId ? `https://www.youtube.com/playlist?list=${playlistId}` : rawUrl);
 
   const stdout = await new Promise((resolve, reject) => {
     execFile(
       binPath,
       [
+        '--yes-playlist',
         '--flat-playlist',
         '--dump-single-json',
         '--no-warnings',
         '--playlist-end', String(maxItems),
         targetUrl
       ],
-      { timeout: 25000, maxBuffer: 15 * 1024 * 1024 },
+      { timeout: 25000, maxBuffer: 20 * 1024 * 1024 },
       (err, out) => {
         if (err) return reject(err);
         resolve(out);
@@ -3565,8 +3801,7 @@ async function fetchYouTubePlaylistViaYtDlp(rawUrl, playlistId, maxItems = 100) 
     const vid = entry.id || extractYouTubeVideoId(entry.url || '');
     if (!vid || !/^[a-zA-Z0-9_-]{11}$/.test(vid) || seen.has(vid)) continue;
     const rawTitle = String(entry.title || '').trim();
-    const lower = rawTitle.toLowerCase();
-    if (!rawTitle || lower === '[deleted video]' || lower === '[private video]') continue;
+    if (isUnavailableYouTubeTitle(rawTitle)) continue;
     seen.add(vid);
     const rawAuthor = String(entry.uploader || entry.channel || data.uploader || 'YouTube Music').trim();
     const parsed = parseCleanYouTubeTitleAndArtist(rawTitle, rawAuthor);
@@ -3594,23 +3829,43 @@ async function fetchYouTubePlaylistViaYtDlp(rawUrl, playlistId, maxItems = 100) 
   };
 }
 
-async function fetchYouTubePlaylistInfo(rawUrl, playlistId, maxItems = 100) {
-  try {
-    const viaInnertube = await fetchYouTubePlaylistViaInnertube(playlistId, maxItems);
-    if (viaInnertube && viaInnertube.items.length > 0) return viaInnertube;
-  } catch (e) {
-    console.warn('[YouTube Playlist] Innertube browse falló:', e.message);
+async function fetchYouTubePlaylistInfo(rawUrl, playlistId, maxItems = 250, videoId = null) {
+  const isMixPlaylist = /^RD/i.test(String(playlistId || ''));
+
+  // Para Mix/Radio (RD...) usar /youtubei/v1/next primero porque /browse no soporta Mixes
+  if (isMixPlaylist) {
+    try {
+      const viaNext = await fetchYouTubePlaylistViaInnertubeNext(videoId, playlistId, maxItems);
+      if (viaNext && viaNext.items.length > 0) return viaNext;
+    } catch (e) {
+      console.warn('[YouTube Playlist] Innertube next (Mix) falló:', e.message);
+    }
+  } else {
+    try {
+      const viaInnertube = await fetchYouTubePlaylistViaInnertube(playlistId, maxItems);
+      if (viaInnertube && viaInnertube.items.length > 0) return viaInnertube;
+    } catch (e) {
+      console.warn('[YouTube Playlist] Innertube browse falló:', e.message);
+    }
+
+    // Respaldo inmediato vía /next (excelente para enlaces watch?v=...&list=...)
+    try {
+      const viaNext = await fetchYouTubePlaylistViaInnertubeNext(videoId, playlistId, maxItems);
+      if (viaNext && viaNext.items.length > 0) return viaNext;
+    } catch (e) {
+      console.warn('[YouTube Playlist] Innertube next falló:', e.message);
+    }
   }
 
   try {
-    const viaHtml = await fetchYouTubePlaylistViaHtml(playlistId, maxItems);
+    const viaHtml = await fetchYouTubePlaylistViaHtml(playlistId, maxItems, videoId);
     if (viaHtml && viaHtml.items.length > 0) return viaHtml;
   } catch (e) {
     console.warn('[YouTube Playlist] HTML scrape falló:', e.message);
   }
 
   try {
-    const viaYtDlp = await fetchYouTubePlaylistViaYtDlp(rawUrl, playlistId, maxItems);
+    const viaYtDlp = await fetchYouTubePlaylistViaYtDlp(rawUrl, playlistId, maxItems, videoId);
     if (viaYtDlp && viaYtDlp.items.length > 0) return viaYtDlp;
   } catch (e) {
     console.warn('[YouTube Playlist] yt-dlp flat-playlist falló:', e.message);
@@ -4156,16 +4411,46 @@ async function downloadYouTubeAudioMultiEngine(videoId) {
   return null;
 }
 
+// Endpoint REST seguro para crear una nueva playlist (usado al importar playlists de YouTube)
+app.post('/api/music/playlists', requireAuth, (req, res) => {
+  try {
+    const name = String(req.body?.name || '').trim();
+    if (!name) {
+      return res.status(400).json({ error: 'Ingresa un nombre válido para la playlist' });
+    }
+    const newPl = {
+      id: `playlist-${Date.now()}-${Math.random().toString(36).substring(2, 5)}`,
+      name,
+      description: String(req.body?.description || '').trim(),
+      trackIds: [],
+      createdAt: Date.now(),
+      updatedAt: Date.now()
+    };
+    musicData.playlists.push(newPl);
+    liveState.music.activePlaylistId = newPl.id;
+    saveMusicData(musicData);
+    saveSettings();
+    io.emit('music-data-updated', musicData);
+    io.emit('state-update', liveState);
+    return res.json({ success: true, playlist: newPl });
+  } catch (err) {
+    console.warn('[Music Playlist] Error creando playlist:', err.message);
+    return res.status(500).json({ error: 'No se pudo crear la playlist' });
+  }
+});
+
 // Endpoint rápido para previsualizar video individual O playlist completa al pegar un link de YouTube
 app.get('/api/music/youtube-info', requireAuth, async (req, res) => {
   try {
     const rawUrl = String(req.query.url || '').trim();
-    const playlistId = extractYouTubePlaylistId(rawUrl);
+    const onlyVideo = req.query.onlyVideo === '1' || req.query.onlyVideo === 'true';
+    const playlistId = onlyVideo ? null : extractYouTubePlaylistId(rawUrl);
     const videoId = extractYouTubeVideoId(rawUrl);
+    let playlistWarning = '';
 
     // 1. Si el enlace contiene una playlist (ej. /playlist?list=... o watch?v=...&list=...)
     if (playlistId) {
-      const plInfo = await fetchYouTubePlaylistInfo(rawUrl, playlistId, 100);
+      const plInfo = await fetchYouTubePlaylistInfo(rawUrl, playlistId, 250, videoId);
       if (plInfo && Array.isArray(plInfo.items) && plInfo.items.length > 0) {
         const existingYtIds = new Set(
           (musicData.tracks || []).map(t => t && t.youtubeId).filter(Boolean)
@@ -4194,6 +4479,8 @@ app.get('/api/music/youtube-info', requireAuth, async (req, res) => {
           error: 'No se pudieron obtener los temas de esta playlist (verificá que sea pública o no listada).'
         });
       }
+
+      playlistWarning = 'Este enlace contenía una playlist pero es privada o no se pudo leer completa; se cargó solo el tema individual.';
     }
 
     // 2. Enlace de video individual
@@ -4207,7 +4494,8 @@ app.get('/api/music/youtube-info', requireAuth, async (req, res) => {
       videoId,
       title: meta.title,
       artist: meta.artist,
-      thumbnailUrl: meta.thumbnailUrl
+      thumbnailUrl: meta.thumbnailUrl,
+      playlistWarning
     });
   } catch (err) {
     console.warn('[YouTube Info] Error obteniendo metadatos:', err.message);
