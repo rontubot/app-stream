@@ -274,6 +274,7 @@ function showScreen(mode) {
     screenJoin.classList.remove('active');
     screenBuzzer.classList.add('active');
   } else {
+    document.body.classList.remove('is-answering-mode');
     screenBuzzer.classList.remove('active');
     screenJoin.classList.add('active');
   }
@@ -382,6 +383,11 @@ function renderLiveScreen(state) {
 
   // Pregunta actual y Opciones Disponibles (A, B, C, D)
   const isMyTeamAnswering = qg.enabled && qg.buzzerState === 'answering' && qg.activeTurnTeamId === myIdentity.teamId && !qg.winnerTeamId;
+  const wasAnsweringMode = document.body.classList.contains('is-answering-mode');
+  document.body.classList.toggle('is-answering-mode', isMyTeamAnswering);
+  if (isMyTeamAnswering && !wasAnsweringMode) {
+    try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) {}
+  }
   const wrongOptionsList = Array.isArray(qg.wrongOptions) ? qg.wrongOptions : [];
   const correctMeta = qg.correctAnswerMeta || null;
   const isBoolean = quiz.type === 'boolean';

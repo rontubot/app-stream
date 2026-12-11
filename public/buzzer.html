@@ -30,17 +30,28 @@
       user-select: none;
     }
 
-    html, body {
+    html {
+      width: 100%;
+      height: auto;
+      overflow-x: clip;
+      overflow-y: auto;
+      background-color: var(--bg-dark);
+    }
+
+    body {
       width: 100%;
       min-height: 100dvh;
+      height: auto;
       background:
         radial-gradient(circle at 50% 0%, rgba(0, 255, 102, 0.16) 0%, transparent 55%),
         radial-gradient(circle at 50% 100%, rgba(0, 255, 102, 0.08) 0%, transparent 55%),
         var(--bg-dark);
       color: #f8fafc;
       font-family: 'Rajdhani', system-ui, sans-serif;
-      overflow-x: hidden;
-      overscroll-behavior: none;
+      overflow-x: clip;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      touch-action: pan-y;
     }
 
     body.flash-emergency {
@@ -53,13 +64,87 @@
     }
 
     .app-shell {
+      width: 100%;
       max-width: 480px;
       min-height: 100dvh;
       margin: 0 auto;
-      padding: max(12px, env(safe-area-inset-top)) 14px max(16px, env(safe-area-inset-bottom)) 14px;
+      padding: max(10px, env(safe-area-inset-top)) 12px max(28px, env(safe-area-inset-bottom)) 12px;
       display: flex;
       flex-direction: column;
-      gap: 11px;
+      gap: 9px;
+    }
+
+    /* En modo respuesta activa (cuando tu equipo presionó el botón), compactar cabecera para que todo quepa sin cortes */
+    body.is-answering-mode .top-header {
+      display: none;
+    }
+
+    body.is-answering-mode .player-bar {
+      padding: 6px 10px;
+    }
+
+    body.is-answering-mode .team-avatar-badge {
+      width: 28px;
+      height: 28px;
+      font-size: 13px;
+    }
+
+    body.is-answering-mode .scoreboard-strip {
+      gap: 6px;
+    }
+
+    body.is-answering-mode .score-card {
+      padding: 5px 8px;
+    }
+
+    body.is-answering-mode .score-bar-track {
+      display: none;
+    }
+
+    body.is-answering-mode .score-card-top {
+      margin-bottom: 0;
+    }
+
+    body.is-answering-mode .question-box {
+      padding: 10px 12px;
+    }
+
+    body.is-answering-mode .question-text {
+      font-size: 15px;
+      line-height: 1.2;
+    }
+
+    body.is-answering-mode .turn-banner {
+      padding: 7px 10px;
+      font-size: 12px;
+    }
+
+    body.is-answering-mode .timer-display {
+      flex-direction: row;
+      width: 100%;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 12px;
+      background: rgba(6, 10, 13, 0.92);
+      border: 1.5px solid rgba(0, 255, 102, 0.45);
+      border-radius: 10px;
+    }
+
+    body.is-answering-mode .timer-digits {
+      font-size: 28px;
+      min-width: 64px;
+      text-align: left;
+    }
+
+    body.is-answering-mode .timer-bar-wrap {
+      flex: 1;
+      width: auto;
+      height: 10px;
+    }
+
+    body.is-answering-mode .footer-hint {
+      display: none;
     }
 
     /* Header — Línea gráfica BirraVerde Top HUD */
@@ -516,18 +601,20 @@
     }
 
     .question-text {
-      font-size: 16px;
+      font-size: 15.5px;
       font-weight: 800;
-      line-height: 1.25;
+      line-height: 1.24;
       color: #ffffff;
       text-transform: uppercase;
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }
 
     /* Opciones de Respuesta en el Teléfono (A, B, C, D) — Estilo BirraVerde */
     .mobile-options-grid {
       display: none;
       flex-direction: column;
-      gap: 8px;
+      gap: 7px;
       width: 100%;
     }
 
@@ -563,7 +650,8 @@
 
     .mobile-opt-btn {
       width: 100%;
-      padding: 11px 13px;
+      min-height: 46px;
+      padding: 10px 12px;
       background: linear-gradient(135deg, rgba(6, 10, 13, 0.96) 0%, rgba(12, 20, 17, 0.95) 100%);
       border: 1.5px solid rgba(0, 255, 102, 0.42);
       clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px), 0 10px);
@@ -574,16 +662,17 @@
       gap: 10px;
       text-align: left;
       cursor: default;
-      touch-action: manipulation;
+      touch-action: pan-y;
       transition: transform 0.1s ease, border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease;
     }
 
     .mobile-opt-btn.is-pickable {
       cursor: pointer;
-      padding: 14px 14px;
+      min-height: 50px;
+      padding: 11px 12px;
       border-color: #00ff66;
       background: linear-gradient(135deg, rgba(8, 20, 14, 0.98) 0%, rgba(13, 32, 22, 0.98) 100%);
-      box-shadow: 0 4px 16px rgba(0, 255, 102, 0.22);
+      box-shadow: 0 4px 14px rgba(0, 255, 102, 0.2);
     }
 
     .mobile-opt-btn.is-pickable:active {
@@ -643,10 +732,13 @@
 
     .mobile-opt-text {
       flex: 1;
-      font-size: 15px;
+      min-width: 0;
+      font-size: 14.5px;
       font-weight: 700;
-      line-height: 1.2;
+      line-height: 1.18;
       color: inherit;
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }
 
     .mobile-opt-tag {
@@ -683,9 +775,14 @@
       display: flex;
       flex-direction: column;
       align-items: center;
-      justify-content: center;
-      gap: 12px;
-      padding: 4px 0;
+      justify-content: flex-start;
+      gap: 10px;
+      padding: 2px 0 8px 0;
+      width: 100%;
+    }
+
+    .buzzer-housing:not(.is-hidden) {
+      margin: auto 0;
     }
 
     .turn-banner {
@@ -783,10 +880,10 @@
     /* Emergency Panic Button */
     .buzzer-housing {
       position: relative;
-      width: 204px;
-      height: 204px;
+      width: min(192px, 50vw);
+      height: min(192px, 50vw);
       border-radius: 50%;
-      padding: 13px;
+      padding: 12px;
       background:
         repeating-linear-gradient(
           -45deg,
