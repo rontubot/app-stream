@@ -8660,6 +8660,9 @@ const exportVideoPresenterSubtitle = document.getElementById('export-video-prese
 const exportVideoPhaseBadge = document.getElementById('export-video-phase-badge');
 const btnReplayExportVideoPreview = document.getElementById('btn-replay-export-video-preview');
 const canvasExportVideoPreview = document.getElementById('canvas-export-video-preview');
+const exportVideoBgGroup = document.getElementById('export-video-bg-group');
+const exportVideoBgCaption = document.getElementById('export-video-bg-caption');
+const exportVideoBgBadge = document.getElementById('export-video-bg-badge');
 const exportVideoPresetGroup = document.getElementById('export-video-preset-group');
 const exportVideoDurationGroup = document.getElementById('export-video-duration-group');
 const exportVideoProgressBox = document.getElementById('export-video-progress-box');
@@ -8671,6 +8674,7 @@ const btnStartExportVideo = document.getElementById('btn-start-export-video');
 const textStartExportVideo = document.getElementById('text-start-export-video');
 
 let socialVideoExportPresenter = null;
+let socialVideoExportBg = 'blue'; // 'blue' (#0000FF Chroma) | 'black' (#000000 Puro)
 let socialVideoExportPreset = 'center-left'; // center-left | center-right | obs-left | obs-right
 let socialVideoExportHoldSec = 5;
 let socialVideoPreviewRafId = null;
@@ -8870,7 +8874,7 @@ const SOCIAL_CARD_H = 275;
 const SOCIAL_CARD_PAD = 30;
 let socialCardOffscreenCanvas = null;
 
-function renderSocialCardLayer(presenter, assets, cardElapsedSec) {
+function renderSocialCardLayer(presenter, assets, cardElapsedSec, bgMode = 'black') {
   if (!socialCardOffscreenCanvas) {
     socialCardOffscreenCanvas = document.createElement('canvas');
     socialCardOffscreenCanvas.width = SOCIAL_CARD_W + SOCIAL_CARD_PAD * 2;
@@ -8884,11 +8888,14 @@ function renderSocialCardLayer(presenter, assets, cardElapsedSec) {
   const oy = SOCIAL_CARD_PAD;
 
   // 1. Marco Principal (/assets/overlay-frame-clean.png)
+  // En modo Azul Chroma quitamos la sombra exterior negra para que el recorte Chroma Key sea 100% limpio sin halo azul oscuro
   ctx.save();
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
-  ctx.shadowBlur = 14;
-  ctx.shadowOffsetX = 0;
-  ctx.shadowOffsetY = 6;
+  if (bgMode !== 'blue') {
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+    ctx.shadowBlur = 14;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 6;
+  }
   ctx.drawImage(assets.frameImg, ox, oy, SOCIAL_CARD_W, SOCIAL_CARD_H);
   ctx.restore();
 
@@ -9041,11 +9048,15 @@ function getSocialVideoTimeline(holdSec) {
   return { leadIn, enterDur, holdDur, exitDur, leadOut, totalDur };
 }
 
-function drawSocialVideoFrame(targetCtx, stageW, stageH, presenter, assets, elapsedSec, preset, holdSec) {
-  // Fondo negro infinito puro #000000 en todo el lienzo
+function getSocialVideoBgHex(bgMode) {
+  return bgMode === 'blue' ? '#0000FF' : '#000000';
+}
+
+function drawSocialVideoFrame(targetCtx, stageW, stageH, presenter, assets, elapsedSec, preset, holdSec, bgMode = socialVideoExportBg) {
+  // Fondo infinito puro (#0000FF Azul Chroma o #000000 Negro Puro) en todo el lienzo
   targetCtx.save();
   targetCtx.globalAlpha = 1;
-  targetCtx.fillStyle = '#000000';
+  targetCtx.fillStyle = getSocialVideoBgHex(bgMode);
   targetCtx.fillRect(0, 0, stageW, stageH);
 
   const tl = getSocialVideoTimeline(holdSec);
@@ -9087,7 +9098,7 @@ function drawSocialVideoFrame(targetCtx, stageW, stageH, presenter, assets, elap
   }
 
   if (opacity > 0.002) {
-    const cardLayer = renderSocialCardLayer(presenter, assets, cardElapsed);
+    const cardLayer = renderSocialCardLayer(presenter, assets, cardElapsed, bgMode);
     const stageRatio = stageW / 1920; // 1.0 para Full HD 1920x1080, 0.5 para preview 960x540
 
     const rawObsScale = (currentLiveState && Number(currentLiveState.scale)) || 65;
@@ -9131,6 +9142,37 @@ function stopSocialVideoPreviewLoop() {
 }
 
 function syncSocialVideoModalButtonsUI() {
+  const isBlue = socialVideoExportBg === 'blue';
+
+  if (exportVideoBgGroup) {
+    exportVideoBgGroup.querySelectorAll('.export-bg-btn').forEach((btn) => {
+      const mode = btn.dataset.exportBg;
+      const active = mode === socialVideoExportBg;
+      if (mode === 'blue') {
+        btn.className = active
+          ? 'export-bg-btn px-2.5 py-1.5 rounded-lg text-[11px] font-chakra font-bold bg-blue-600 text-white border border-blue-400 shadow-[0_0_12px_rgba(37,99,235,0.45)] flex items-center justify-center gap-1.5 transition-all cursor-pointer'
+          : 'export-bg-btn px-2.5 py-1.5 rounded-lg text-[11px] font-chakra font-bold bg-cyber-card border border-cyber-border text-gray-300 hover:text-white flex items-center justify-center gap-1.5 transition-all cursor-pointer';
+      } else {
+        btn.className = active
+          ? 'export-bg-btn px-2.5 py-1.5 rounded-lg text-[11px] font-chakra font-bold bg-black text-cyber-green border border-cyber-green shadow-[0_0_12px_rgba(0,255,102,0.3)] flex items-center justify-center gap-1.5 transition-all cursor-pointer'
+          : 'export-bg-btn px-2.5 py-1.5 rounded-lg text-[11px] font-chakra font-bold bg-cyber-card border border-cyber-border text-gray-300 hover:text-white flex items-center justify-center gap-1.5 transition-all cursor-pointer';
+      }
+    });
+  }
+  if (exportVideoBgCaption) {
+    exportVideoBgCaption.textContent = isBlue
+      ? 'Vista previa exacta (Fondo Azul Chroma #0000FF)'
+      : 'Vista previa exacta (Fondo Negro Infinito #000000)';
+  }
+  if (exportVideoBgBadge) {
+    exportVideoBgBadge.textContent = isBlue ? '#0000FF Chroma' : '#000000 Puro';
+    exportVideoBgBadge.className = isBlue
+      ? 'px-1.5 py-0.5 rounded bg-blue-600/25 border border-blue-400/60 text-blue-300 font-bold'
+      : 'px-1.5 py-0.5 rounded bg-black border border-cyber-border text-gray-300';
+  }
+  if (canvasExportVideoPreview) {
+    canvasExportVideoPreview.style.backgroundColor = getSocialVideoBgHex(socialVideoExportBg);
+  }
   if (exportVideoPresetGroup) {
     exportVideoPresetGroup.querySelectorAll('.export-preset-btn').forEach((btn) => {
       const active = btn.dataset.exportPreset === socialVideoExportPreset;
@@ -9154,7 +9196,7 @@ async function playSocialVideoPreviewOnce() {
   stopSocialVideoPreviewLoop();
 
   const ctx = canvasExportVideoPreview.getContext('2d');
-  ctx.fillStyle = '#000000';
+  ctx.fillStyle = getSocialVideoBgHex(socialVideoExportBg);
   ctx.fillRect(0, 0, canvasExportVideoPreview.width, canvasExportVideoPreview.height);
 
   try {
@@ -9379,7 +9421,8 @@ async function startSocialVideoRecordingAndDownload() {
       .replace(/[^a-zA-Z0-9_-]+/g, '-')
       .replace(/^-+|-+$/g, '')
       .toLowerCase() || 'presentador';
-    const fileName = `birraverde-redes-${rawSlug}-${socialVideoExportPreset}.${actualExt}`;
+    const bgTag = socialVideoExportBg === 'blue' ? 'azul' : 'negro';
+    const fileName = `birraverde-redes-${rawSlug}-${socialVideoExportPreset}-${bgTag}.${actualExt}`;
 
     const dlUrl = URL.createObjectURL(videoBlob);
     const a = document.createElement('a');
@@ -9444,6 +9487,17 @@ if (modalExportSocialVideo) {
 if (btnReplayExportVideoPreview) {
   btnReplayExportVideoPreview.addEventListener('click', () => {
     playSocialVideoPreviewOnce();
+  });
+}
+
+if (exportVideoBgGroup) {
+  exportVideoBgGroup.querySelectorAll('.export-bg-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (isExportingSocialVideo) return;
+      socialVideoExportBg = btn.dataset.exportBg === 'black' ? 'black' : 'blue';
+      syncSocialVideoModalButtonsUI();
+      playSocialVideoPreviewOnce();
+    });
   });
 }
 

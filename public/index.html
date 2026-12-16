@@ -382,7 +382,7 @@
 
               <button id="btn-export-video-left" type="button" class="w-full py-2 px-3 rounded-lg bg-black/70 border border-cyber-green/45 hover:border-cyber-green hover:bg-cyber-green/15 text-cyber-green font-chakra font-bold text-[11px] tracking-wider uppercase transition-all flex items-center justify-center gap-1.5 cursor-pointer" title="Descargar video animado con entrada, salida y fondo negro infinito para edición">
                 <i data-lucide="film" class="w-3.5 h-3.5"></i>
-                <span>Descargar Video (Fondo Negro)</span>
+                <span>Descargar Video para Edición</span>
               </button>
             </div>
           </div>
@@ -477,7 +477,7 @@
 
               <button id="btn-export-video-right" type="button" class="w-full py-2 px-3 rounded-lg bg-black/70 border border-purple-500/45 hover:border-purple-400 hover:bg-purple-500/15 text-purple-300 font-chakra font-bold text-[11px] tracking-wider uppercase transition-all flex items-center justify-center gap-1.5 cursor-pointer" title="Descargar video animado con entrada, salida y fondo negro infinito para edición">
                 <i data-lucide="film" class="w-3.5 h-3.5"></i>
-                <span>Descargar Video (Fondo Negro)</span>
+                <span>Descargar Video para Edición</span>
               </button>
             </div>
           </div>
@@ -3894,7 +3894,7 @@
           <div class="flex items-center justify-between text-[11px] font-mono">
             <span class="text-gray-400 flex items-center gap-1.5">
               <span class="w-2 h-2 rounded-full bg-cyber-green"></span>
-              Vista previa exacta (Fondo negro infinito #000000)
+              <span id="export-video-bg-caption">Vista previa exacta (Fondo Azul Chroma #0000FF)</span>
             </span>
             <div class="flex items-center gap-2">
               <span id="export-video-phase-badge" class="px-2 py-0.5 rounded bg-cyber-green/15 border border-cyber-green/40 text-cyber-green text-[10px] font-bold uppercase">
@@ -3909,6 +3909,24 @@
 
           <div class="w-full rounded-xl overflow-hidden border border-cyber-border bg-black shadow-inner relative" style="aspect-ratio: 16 / 9;">
             <canvas id="canvas-export-video-preview" width="960" height="540" class="w-full h-full block bg-black"></canvas>
+          </div>
+        </div>
+
+        <!-- Selector de Color de Fondo (Azul Chroma / Negro Infinito) -->
+        <div class="bg-black/45 border border-cyber-border rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <span class="text-[11px] font-chakra font-bold uppercase text-gray-300 flex items-center gap-1.5 shrink-0">
+            <i data-lucide="palette" class="w-3.5 h-3.5 text-cyber-green"></i>
+            Color de Fondo para Edición
+          </span>
+          <div class="grid grid-cols-2 gap-2 flex-1 sm:max-w-sm" id="export-video-bg-group">
+            <button type="button" data-export-bg="blue" class="export-bg-btn px-2.5 py-1.5 rounded-lg text-[11px] font-chakra font-bold bg-blue-600 text-white border border-blue-400 shadow-[0_0_12px_rgba(37,99,235,0.45)] flex items-center justify-center gap-1.5 transition-all cursor-pointer">
+              <span class="w-2.5 h-2.5 rounded-full bg-[#0000ff] border border-white/80 shrink-0"></span>
+              <span>Azul Chroma (#0000FF)</span>
+            </button>
+            <button type="button" data-export-bg="black" class="export-bg-btn px-2.5 py-1.5 rounded-lg text-[11px] font-chakra font-bold bg-cyber-card border border-cyber-border text-gray-300 hover:text-white flex items-center justify-center gap-1.5 transition-all cursor-pointer">
+              <span class="w-2.5 h-2.5 rounded-full bg-black border border-gray-500 shrink-0"></span>
+              <span>Negro Puro (#000000)</span>
+            </button>
           </div>
         </div>
 
@@ -3978,7 +3996,7 @@
           <div class="text-[10px] font-mono text-gray-400 flex items-center gap-1.5 flex-wrap">
             <span class="px-1.5 py-0.5 rounded bg-cyber-card border border-cyber-border text-gray-300">1920×1080</span>
             <span class="px-1.5 py-0.5 rounded bg-cyber-card border border-cyber-border text-gray-300">60 FPS</span>
-            <span class="px-1.5 py-0.5 rounded bg-black border border-cyber-border text-gray-300">#000000 Puro</span>
+            <span id="export-video-bg-badge" class="px-1.5 py-0.5 rounded bg-blue-600/25 border border-blue-400/60 text-blue-300 font-bold">#0000FF Chroma</span>
             <span id="export-video-format-badge" class="px-1.5 py-0.5 rounded bg-cyber-green/15 border border-cyber-green/40 text-cyber-green font-bold">MP4</span>
           </div>
 
@@ -4000,6 +4018,6 @@
   <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none max-w-sm w-full px-4"></div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="/js/admin.js?v=20261216b"></script>
+  <script src="/js/admin.js?v=20261216c"></script>
 </body>
 </html>
