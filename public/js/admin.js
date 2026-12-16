@@ -9090,7 +9090,8 @@ function drawSocialVideoFrame(targetCtx, stageW, stageH, presenter, assets, elap
     const cardLayer = renderSocialCardLayer(presenter, assets, cardElapsed);
     const stageRatio = stageW / 1920; // 1.0 para Full HD 1920x1080, 0.5 para preview 960x540
 
-    const obsScale = (Number(currentScale) || 65) / 100;
+    const rawObsScale = (currentLiveState && Number(currentLiveState.scale)) || 65;
+    const obsScale = rawObsScale > 3 ? (rawObsScale / 100) : rawObsScale;
     const cardScale = (preset === 'center-left' || preset === 'center-right') ? 1.0 : obsScale;
     const finalScale = cardScale * stageRatio;
 
@@ -9164,39 +9165,45 @@ async function playSocialVideoPreviewOnce() {
     const startTs = performance.now();
 
     const tick = (now) => {
-      if (isExportingSocialVideo || !modalExportSocialVideo || modalExportSocialVideo.classList.contains('hidden')) {
-        stopSocialVideoPreviewLoop();
-        return;
-      }
-      const elapsed = (now - startTs) / 1000;
-      const phase = drawSocialVideoFrame(
-        ctx,
-        canvasExportVideoPreview.width,
-        canvasExportVideoPreview.height,
-        socialVideoExportPresenter,
-        assets,
-        elapsed,
-        socialVideoExportPreset,
-        previewHold
-      );
-      if (exportVideoPhaseBadge) exportVideoPhaseBadge.textContent = phase;
-
-      if (elapsed < tl.totalDur) {
-        socialVideoPreviewRafId = requestAnimationFrame(tick);
-      } else {
-        // Dejar visible un frame estático limpio al terminar el preview para que el usuario vea el diseño
-        drawSocialVideoFrame(
+      try {
+        if (isExportingSocialVideo || !modalExportSocialVideo || modalExportSocialVideo.classList.contains('hidden')) {
+          stopSocialVideoPreviewLoop();
+          return;
+        }
+        const elapsed = (now - startTs) / 1000;
+        const phase = drawSocialVideoFrame(
           ctx,
           canvasExportVideoPreview.width,
           canvasExportVideoPreview.height,
           socialVideoExportPresenter,
           assets,
-          tl.leadIn + tl.enterDur + 0.9,
+          elapsed,
           socialVideoExportPreset,
           previewHold
         );
-        if (exportVideoPhaseBadge) exportVideoPhaseBadge.textContent = 'LISTO';
-        socialVideoPreviewRafId = null;
+        if (exportVideoPhaseBadge) exportVideoPhaseBadge.textContent = phase;
+
+        if (elapsed < tl.totalDur) {
+          socialVideoPreviewRafId = requestAnimationFrame(tick);
+        } else {
+          // Dejar visible un frame estático limpio al terminar el preview para que el usuario vea el diseño
+          drawSocialVideoFrame(
+            ctx,
+            canvasExportVideoPreview.width,
+            canvasExportVideoPreview.height,
+            socialVideoExportPresenter,
+            assets,
+            tl.leadIn + tl.enterDur + 0.9,
+            socialVideoExportPreset,
+            previewHold
+          );
+          if (exportVideoPhaseBadge) exportVideoPhaseBadge.textContent = 'LISTO';
+          socialVideoPreviewRafId = null;
+        }
+      } catch (frameErr) {
+        stopSocialVideoPreviewLoop();
+        console.error('Error renderizando frame de vista previa:', frameErr);
+        showToast(`❌ Error en vista previa: ${frameErr.message}`, 'error');
       }
     };
     socialVideoPreviewRafId = requestAnimationFrame(tick);
@@ -9312,41 +9319,45 @@ async function startSocialVideoRecordingAndDownload() {
 
     const startTs = performance.now();
 
-    await new Promise((resolve) => {
+    await new Promise((resolve, reject) => {
       const renderStep = (now) => {
-        const elapsed = (now - startTs) / 1000;
-        const clampedElapsed = Math.min(elapsed, tl.totalDur);
+        try {
+          const elapsed = (now - startTs) / 1000;
+          const clampedElapsed = Math.min(elapsed, tl.totalDur);
 
-        const phase = drawSocialVideoFrame(
-          recordCtx,
-          1920,
-          1080,
-          socialVideoExportPresenter,
-          assets,
-          clampedElapsed,
-          socialVideoExportPreset,
-          socialVideoExportHoldSec
-        );
+          const phase = drawSocialVideoFrame(
+            recordCtx,
+            1920,
+            1080,
+            socialVideoExportPresenter,
+            assets,
+            clampedElapsed,
+            socialVideoExportPreset,
+            socialVideoExportHoldSec
+          );
 
-        // Espejar en vivo en el canvas de vista previa del modal
-        if (previewCtx && canvasExportVideoPreview) {
-          previewCtx.drawImage(recordCanvas, 0, 0, canvasExportVideoPreview.width, canvasExportVideoPreview.height);
-        }
+          // Espejar en vivo en el canvas de vista previa del modal
+          if (previewCtx && canvasExportVideoPreview) {
+            previewCtx.drawImage(recordCanvas, 0, 0, canvasExportVideoPreview.width, canvasExportVideoPreview.height);
+          }
 
-        const pct = Math.min(100, Math.round((clampedElapsed / tl.totalDur) * 100));
-        if (exportVideoPhaseBadge) exportVideoPhaseBadge.textContent = phase;
-        if (exportVideoProgressBar) exportVideoProgressBar.style.width = `${pct}%`;
-        if (exportVideoProgressPct) exportVideoProgressPct.textContent = `${pct}%`;
-        if (exportVideoProgressLabel) {
-          exportVideoProgressLabel.textContent = `🎬 Grabando ${phase} (${clampedElapsed.toFixed(1)}s / ${tl.totalDur.toFixed(1)}s)...`;
-        }
+          const pct = Math.min(100, Math.round((clampedElapsed / tl.totalDur) * 100));
+          if (exportVideoPhaseBadge) exportVideoPhaseBadge.textContent = phase;
+          if (exportVideoProgressBar) exportVideoProgressBar.style.width = `${pct}%`;
+          if (exportVideoProgressPct) exportVideoProgressPct.textContent = `${pct}%`;
+          if (exportVideoProgressLabel) {
+            exportVideoProgressLabel.textContent = `🎬 Grabando ${phase} (${clampedElapsed.toFixed(1)}s / ${tl.totalDur.toFixed(1)}s)...`;
+          }
 
-        if (elapsed < tl.totalDur) {
-          requestAnimationFrame(renderStep);
-        } else {
-          // Asegurar último frame negro puro antes de cerrar
-          drawSocialVideoFrame(recordCtx, 1920, 1080, socialVideoExportPresenter, assets, tl.totalDur, socialVideoExportPreset, socialVideoExportHoldSec);
-          setTimeout(resolve, 90);
+          if (elapsed < tl.totalDur) {
+            requestAnimationFrame(renderStep);
+          } else {
+            // Asegurar último frame negro puro antes de cerrar
+            drawSocialVideoFrame(recordCtx, 1920, 1080, socialVideoExportPresenter, assets, tl.totalDur, socialVideoExportPreset, socialVideoExportHoldSec);
+            setTimeout(resolve, 90);
+          }
+        } catch (stepErr) {
+          reject(stepErr);
         }
       };
       requestAnimationFrame(renderStep);
