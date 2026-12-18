@@ -11,6 +11,18 @@ try {
 } catch (e) {
   Pool = null;
 }
+let Redis;
+try {
+  Redis = require('ioredis');
+} catch (e) {
+  Redis = null;
+}
+let compression;
+try {
+  compression = require('compression');
+} catch (e) {
+  compression = null;
+}
 
 const app = express();
 const server = http.createServer(app);
@@ -173,26 +185,172 @@ async function requireNivel1(req, res, next) {
 }
 
 // ============================================================
-// CONEXIÓN SQL (POSTGRESQL) PARA PERSISTENCIA DEFINITIVA
+// CONEXIÓN SQL (POSTGRESQL) Y CACHÉ REDIS (RAILWAY)
 // ============================================================
 let dbPool = null;
 let isDbReady = false;
 let dbInitPromise = null;
 
+let redisClient = null;
+let isRedisReady = false;
+const REDIS_MAX_UPLOAD_BYTES = 12 * 1024 * 1024; // 12 MB máx por archivo cacheado en Redis
+
+function initRedisClient() {
+  const redisUrl = process.env.REDIS_URL || process.env.REDIS_PRIVATE_URL || process.env.REDIS_PUBLIC_URL;
+  if (!Redis || !redisUrl) {
+    console.log('⚡ Redis no configurado (REDIS_URL ausente); usando caché local en memoria');
+    return null;
+  }
+
+  try {
+    // family: 0 habilita dual-stack IPv6/IPv4 (requerido para red privada *.railway.internal)
+    const client = new Redis(redisUrl, {
+      family: 0,
+      maxRetriesPerRequest: 2,
+      enableOfflineQueue: false,
+      connectTimeout: 5000,
+      lazyConnect: false,
+      retryStrategy(times) {
+        return Math.min(times * 500, 10000);
+      }
+    });
+
+    client.on('ready', () => {
+      if (!isRedisReady) {
+        console.log('⚡ Redis conectado exitosamente y listo para caché acelerado');
+      }
+      isRedisReady = true;
+    });
+    client.on('error', (err) => {
+      if (isRedisReady) {
+        console.warn('⚠️ Redis error temporal (continuando sin bloqueo):', err.message);
+      }
+      isRedisReady = false;
+    });
+    client.on('close', () => {
+      isRedisReady = false;
+    });
+
+    return client;
+  } catch (err) {
+    console.warn('⚠️ No se pudo inicializar Redis:', err.message);
+    return null;
+  }
+}
+
+redisClient = initRedisClient();
+
+function makeRedisHash(input) {
+  return crypto.createHash('sha1').update(String(input || '')).digest('hex');
+}
+
+async function redisGetJson(key) {
+  if (!redisClient || !isRedisReady) return null;
+  try {
+    const raw = await redisClient.get(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+async function redisSetJson(key, value, ttlSec = 3600) {
+  if (!redisClient || !isRedisReady) return false;
+  try {
+    const payload = JSON.stringify(value);
+    if (ttlSec > 0) {
+      await redisClient.set(key, payload, 'EX', ttlSec);
+    } else {
+      await redisClient.set(key, payload);
+    }
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+async function redisGetBuffer(key) {
+  if (!redisClient || !isRedisReady) return null;
+  try {
+    const buf = await redisClient.getBuffer(key);
+    return (buf && Buffer.isBuffer(buf) && buf.length > 0) ? buf : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+async function redisSetBuffer(key, buffer, ttlSec = 604800) {
+  if (!redisClient || !isRedisReady || !Buffer.isBuffer(buffer) || buffer.length === 0) return false;
+  if (buffer.length > REDIS_MAX_UPLOAD_BYTES) return false;
+  try {
+    if (ttlSec > 0) {
+      await redisClient.set(key, buffer, 'EX', ttlSec);
+    } else {
+      await redisClient.set(key, buffer);
+    }
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
 // Middleware con límite ampliado para fotos de peleadores y archivos de audio/portadas
 app.use(express.json({ limit: '80mb' }));
 
-// Desactivar caché agresivo de OBS y navegadores para assets estáticos
+// Compresión Gzip/Deflate para acelerar carga de JS, CSS, HTML y respuestas JSON grandes
+if (compression) {
+  app.use(compression({
+    threshold: 1024,
+    filter: (req, res) => {
+      if (req.path.startsWith('/uploads/') && /\.(mp3|m4a|ogg|webm|png|jpg|jpeg|webp)$/i.test(req.path)) {
+        return false; // Ya están comprimidos de origen
+      }
+      return compression.filter(req, res);
+    }
+  }));
+}
+
+// Caché HTTP inteligente: largo para medios/assets inmutables, sin caché para HTML y API en vivo
 app.use((req, res, next) => {
-  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-  res.setHeader('Pragma', 'no-cache');
-  res.setHeader('Expires', '0');
+  const p = req.path || '';
+  if (p.startsWith('/uploads/')) {
+    res.setHeader('Cache-Control', 'public, max-age=2592000, immutable');
+  } else if (p.startsWith('/assets/')) {
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+  } else if ((p.startsWith('/js/') || p.startsWith('/css/')) && req.query && req.query.v) {
+    res.setHeader('Cache-Control', 'public, max-age=604800');
+  } else {
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+  }
   next();
+});
+
+// Endpoint ligero de salud para verificar conexión a PostgreSQL y Redis en Railway
+app.get('/api/health', async (req, res) => {
+  let redisPingMs = null;
+  if (redisClient && isRedisReady) {
+    const t0 = Date.now();
+    try {
+      await redisClient.ping();
+      redisPingMs = Date.now() - t0;
+    } catch (e) {
+      redisPingMs = null;
+    }
+  }
+  res.json({
+    ok: true,
+    postgres: isDbReady,
+    redis: isRedisReady,
+    redisPingMs,
+    uptimeSec: Math.round(process.uptime())
+  });
 });
 
 // Ruta explícita para asegurar la carga del logo oficial transparente
 app.get(['/assets/logo-velada-del-caos.png', '/assets/la%20velada%20del%20caos%20logo.png'], (req, res) => {
-  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+  res.setHeader('Cache-Control', 'public, max-age=86400');
   res.sendFile(path.join(__dirname, 'public', 'assets', 'la velada del caos logo.png'));
 });
 
@@ -221,16 +379,39 @@ app.get(['/', '/admin', '/host', '/index.html'], async (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
-app.use(express.static(path.join(__dirname, 'public'), { index: false }));
+app.use(express.static(path.join(__dirname, 'public'), { index: false, etag: true }));
 
-// Respaldo dinámico desde PostgreSQL si el contenedor de Railway se reinició o hubo un nuevo deploy/push
+// Respaldo dinámico multinivel (Disco Local -> Redis -> PostgreSQL) para /uploads/:filename
 app.get('/uploads/:filename', async (req, res) => {
   const safeName = path.basename(req.params.filename || '');
   if (!safeName) return res.status(404).end();
+  res.setHeader('Cache-Control', 'public, max-age=2592000, immutable');
+
   const localPath = path.join(UPLOADS_DIR, safeName);
   if (fs.existsSync(localPath)) {
     return res.sendFile(localPath);
   }
+
+  // Nivel 2: Caché ultrarrápido en Redis (evita descargar Base64 desde PostgreSQL tras cada redeploy)
+  if (redisClient && isRedisReady) {
+    try {
+      const [cachedBuf, cachedMime] = await Promise.all([
+        redisGetBuffer(`bv:upload:bin:${safeName}`),
+        redisClient.get(`bv:upload:mime:${safeName}`).catch(() => null)
+      ]);
+      if (cachedBuf) {
+        try {
+          fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+          fs.writeFileSync(localPath, cachedBuf);
+          return res.sendFile(localPath);
+        } catch (e) {}
+        res.setHeader('Content-Type', cachedMime || 'application/octet-stream');
+        return res.send(cachedBuf);
+      }
+    } catch (e) {}
+  }
+
+  // Nivel 3: Respaldo definitivo en PostgreSQL (y calienta Redis + disco local)
   if (dbInitPromise) await dbInitPromise.catch(() => {});
   if (dbPool && isDbReady) {
     try {
@@ -241,6 +422,11 @@ app.get('/uploads/:filename', async (req, res) => {
       if (result.rows.length > 0) {
         const { mime_type, data_base64 } = result.rows[0];
         const buffer = Buffer.from(data_base64, 'base64');
+        // Guardar en Redis en segundo plano para próximas peticiones
+        redisSetBuffer(`bv:upload:bin:${safeName}`, buffer, 604800).catch(() => {});
+        if (redisClient && isRedisReady && mime_type) {
+          redisClient.set(`bv:upload:mime:${safeName}`, mime_type, 'EX', 604800).catch(() => {});
+        }
         try {
           fs.mkdirSync(UPLOADS_DIR, { recursive: true });
           fs.writeFileSync(localPath, buffer);
@@ -250,10 +436,10 @@ app.get('/uploads/:filename', async (req, res) => {
         return res.send(buffer);
       }
     } catch (err) {
-      console.error('Error recuperando imagen desde PostgreSQL:', err.message);
+      console.error('Error recuperando archivo desde PostgreSQL:', err.message);
     }
   }
-  return res.status(404).send('Imagen no encontrada');
+  return res.status(404).send('Archivo no encontrado');
 });
 
 // Estado actual del overlay en vivo, cola, escenas y banco de VS Boxeo
@@ -2295,6 +2481,9 @@ saveSettings(false);
 // CONEXIÓN Y SINCRONIZACIÓN SQL (POSTGRESQL) - PERSISTENCIA DEFINITIVA
 // ============================================================
 async function saveToDb(key, data) {
+  // Escribir en caché Redis de inmediato (no bloqueante)
+  redisSetJson(`bv:state:${key}`, data, 604800).catch(() => {});
+
   if (dbPool && isDbReady) {
     try {
       await dbPool.query(
@@ -2311,7 +2500,19 @@ async function saveToDb(key, data) {
 }
 
 async function saveUploadedFileToDb(filename, mimeType, base64Data) {
-  if (dbPool && isDbReady && filename && base64Data) {
+  const safeName = filename ? path.basename(filename) : '';
+  if (safeName && base64Data) {
+    // Guardar copia binaria en Redis para cargas ultrarrápidas tras reinicios/deploys
+    try {
+      const binBuf = Buffer.from(base64Data, 'base64');
+      redisSetBuffer(`bv:upload:bin:${safeName}`, binBuf, 604800).catch(() => {});
+      if (redisClient && isRedisReady) {
+        redisClient.set(`bv:upload:mime:${safeName}`, mimeType || 'image/png', 'EX', 604800).catch(() => {});
+      }
+    } catch (e) {}
+  }
+
+  if (dbPool && isDbReady && safeName && base64Data) {
     try {
       await dbPool.query(
         `INSERT INTO uploaded_files (filename, mime_type, data_base64, created_at)
@@ -2320,10 +2521,10 @@ async function saveUploadedFileToDb(filename, mimeType, base64Data) {
          SET mime_type = EXCLUDED.mime_type,
              data_base64 = EXCLUDED.data_base64,
              created_at = CURRENT_TIMESTAMP`,
-        [filename, mimeType || 'image/png', base64Data]
+        [safeName, mimeType || 'image/png', base64Data]
       );
     } catch (err) {
-      console.error(`Error guardando archivo ${filename} en PostgreSQL:`, err.message);
+      console.error(`Error guardando archivo ${safeName} en PostgreSQL:`, err.message);
     }
   }
 }
@@ -2333,27 +2534,47 @@ async function syncUploadedFilesWithDatabase() {
   try {
     fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
-    // 1. Restaurar desde PostgreSQL hacia disco local (public/uploads) tras un deploy o push
-    const res = await dbPool.query('SELECT filename, data_base64 FROM uploaded_files');
+    // 1. Listar solo nombres de archivos (sin cargar todos los Base64 de golpe en RAM)
+    const res = await dbPool.query('SELECT filename, mime_type FROM uploaded_files');
     const dbFiles = new Set();
-    let restoredCount = 0;
+    let restoredFromRedis = 0;
+    let restoredFromPg = 0;
 
     for (const row of res.rows) {
-      if (!row.filename || !row.data_base64) continue;
+      if (!row.filename) continue;
       const safeName = path.basename(row.filename);
       dbFiles.add(safeName);
       const localPath = path.join(UPLOADS_DIR, safeName);
-      if (!fs.existsSync(localPath)) {
-        try {
-          fs.writeFileSync(localPath, Buffer.from(row.data_base64, 'base64'));
-          restoredCount++;
-        } catch (e) {
-          console.error(`No se pudo restaurar ${safeName} en disco:`, e.message);
+      if (fs.existsSync(localPath)) continue;
+
+      try {
+        // Intentar primero desde Redis (mucho más rápido y liviano para PostgreSQL)
+        const cachedBuf = await redisGetBuffer(`bv:upload:bin:${safeName}`);
+        if (cachedBuf) {
+          fs.writeFileSync(localPath, cachedBuf);
+          restoredFromRedis++;
+          continue;
         }
+
+        const fileRes = await dbPool.query(
+          'SELECT data_base64 FROM uploaded_files WHERE filename = $1',
+          [safeName]
+        );
+        if (fileRes.rows.length > 0 && fileRes.rows[0].data_base64) {
+          const buf = Buffer.from(fileRes.rows[0].data_base64, 'base64');
+          fs.writeFileSync(localPath, buf);
+          redisSetBuffer(`bv:upload:bin:${safeName}`, buf, 604800).catch(() => {});
+          if (redisClient && isRedisReady && row.mime_type) {
+            redisClient.set(`bv:upload:mime:${safeName}`, row.mime_type, 'EX', 604800).catch(() => {});
+          }
+          restoredFromPg++;
+        }
+      } catch (e) {
+        console.error(`No se pudo restaurar ${safeName} en disco:`, e.message);
       }
     }
 
-    // 2. Respaldar hacia PostgreSQL cualquier imagen que exista en disco y aún no esté en la BD
+    // 2. Respaldar hacia PostgreSQL + Redis cualquier archivo que exista en disco y aún no esté en la BD
     const diskFiles = fs.readdirSync(UPLOADS_DIR);
     for (const file of diskFiles) {
       if (file.startsWith('.') || dbFiles.has(file)) continue;
@@ -2384,8 +2605,9 @@ async function syncUploadedFilesWithDatabase() {
       } catch (e) {}
     }
 
-    if (restoredCount > 0) {
-      console.log(`🖼️ ${restoredCount} imágenes restauradas desde PostgreSQL a /uploads`);
+    const totalRestored = restoredFromRedis + restoredFromPg;
+    if (totalRestored > 0) {
+      console.log(`🖼️ ${totalRestored} archivos restaurados a /uploads (${restoredFromRedis} desde Redis, ${restoredFromPg} desde PostgreSQL)`);
     }
   } catch (err) {
     console.error('Error sincronizando imágenes con PostgreSQL:', err.message);
@@ -2626,8 +2848,12 @@ async function initDatabase() {
 
       console.log('🐘 PostgreSQL conectado exitosamente y tablas app_storage / uploaded_files / app_users listas');
       isDbReady = true;
-      await syncUploadedFilesWithDatabase();
+      // Sincronizar primero los datos JSON (rápido) para desbloquear /, /login y /overlay en milisegundos
       await syncDataFromDatabase();
+      // Restaurar archivos pesados (/uploads) en segundo plano sin frenar el arranque de la app
+      syncUploadedFilesWithDatabase().catch((err) => {
+        console.warn('⚠️ Error en restauración de archivos en segundo plano:', err.message);
+      });
     } catch (err) {
       console.warn('⚠️ No se pudo inicializar tabla en PostgreSQL, usando almacenamiento local:', err.message);
     }
@@ -4450,7 +4676,16 @@ app.get('/api/music/youtube-info', requireAuth, async (req, res) => {
 
     // 1. Si el enlace contiene una playlist (ej. /playlist?list=... o watch?v=...&list=...)
     if (playlistId) {
-      const plInfo = await fetchYouTubePlaylistInfo(rawUrl, playlistId, 250, videoId);
+      const ytPlCacheKey = `bv:yt:pl:${playlistId}:${/^RD/i.test(playlistId) ? (videoId || '') : 'all'}`;
+      let plInfo = await redisGetJson(ytPlCacheKey);
+      let fromCache = Boolean(plInfo);
+      if (!plInfo) {
+        plInfo = await fetchYouTubePlaylistInfo(rawUrl, playlistId, 250, videoId);
+        if (plInfo && Array.isArray(plInfo.items) && plInfo.items.length > 0) {
+          redisSetJson(ytPlCacheKey, plInfo, 1800).catch(() => {}); // 30 min en Redis
+        }
+      }
+
       if (plInfo && Array.isArray(plInfo.items) && plInfo.items.length > 0) {
         const existingYtIds = new Set(
           (musicData.tracks || []).map(t => t && t.youtubeId).filter(Boolean)
@@ -4463,6 +4698,7 @@ app.get('/api/music/youtube-info', requireAuth, async (req, res) => {
         return res.json({
           success: true,
           isPlaylist: true,
+          cached: fromCache,
           playlistId: plInfo.playlistId,
           playlistTitle: plInfo.playlistTitle,
           channelTitle: plInfo.channelTitle,
@@ -4487,7 +4723,14 @@ app.get('/api/music/youtube-info', requireAuth, async (req, res) => {
     if (!videoId) {
       return res.status(400).json({ error: 'Link de YouTube no válido' });
     }
-    const meta = await fetchYouTubeVideoMetadata(videoId);
+    const ytVidCacheKey = `bv:yt:vid:${videoId}`;
+    let meta = await redisGetJson(ytVidCacheKey);
+    if (!meta) {
+      meta = await fetchYouTubeVideoMetadata(videoId);
+      if (meta && meta.title && !meta.title.startsWith('YouTube Track (')) {
+        redisSetJson(ytVidCacheKey, meta, 3600).catch(() => {}); // 1 hora en Redis
+      }
+    }
     res.json({
       success: true,
       isPlaylist: false,
@@ -7255,6 +7498,16 @@ async function synthesizeEdgeNeuralTtsMp3(text, voiceId, rateVal, pitchVal) {
     return cached;
   }
 
+  const redisTtsKey = `bv:tts:mp3:${makeRedisHash(cacheKey)}`;
+  const redisCachedMp3 = await redisGetBuffer(redisTtsKey);
+  if (redisCachedMp3) {
+    ttsAudioCache.set(cacheKey, redisCachedMp3);
+    if (ttsAudioCache.size > TTS_CACHE_MAX_ENTRIES) {
+      ttsAudioCache.delete(ttsAudioCache.keys().next().value);
+    }
+    return redisCachedMp3;
+  }
+
   const mp3Buffer = await new Promise((resolve, reject) => {
     let settled = false;
     const timeoutId = setTimeout(() => {
@@ -7303,6 +7556,7 @@ async function synthesizeEdgeNeuralTtsMp3(text, voiceId, rateVal, pitchVal) {
     const oldestKey = ttsAudioCache.keys().next().value;
     ttsAudioCache.delete(oldestKey);
   }
+  redisSetBuffer(redisTtsKey, mp3Buffer, 604800).catch(() => {});
   return mp3Buffer;
 }
 
@@ -7317,6 +7571,16 @@ async function synthesizeGoogleTtsMp3(text, lang = 'es-ES') {
     ttsAudioCache.delete(cacheKey);
     ttsAudioCache.set(cacheKey, cached);
     return cached;
+  }
+
+  const redisTtsKey = `bv:tts:mp3:${makeRedisHash(cacheKey)}`;
+  const redisCachedMp3 = await redisGetBuffer(redisTtsKey);
+  if (redisCachedMp3) {
+    ttsAudioCache.set(cacheKey, redisCachedMp3);
+    if (ttsAudioCache.size > TTS_CACHE_MAX_ENTRIES) {
+      ttsAudioCache.delete(ttsAudioCache.keys().next().value);
+    }
+    return redisCachedMp3;
   }
 
   const buffers = [];
@@ -7353,6 +7617,7 @@ async function synthesizeGoogleTtsMp3(text, lang = 'es-ES') {
     const oldestKey = ttsAudioCache.keys().next().value;
     ttsAudioCache.delete(oldestKey);
   }
+  redisSetBuffer(redisTtsKey, combined, 604800).catch(() => {});
   return combined;
 }
 
