@@ -114,32 +114,88 @@ function isFighterVideoUrl(rawUrl) {
   return /\.(mp4|webm|mov|m4v|ogv)$/.test(clean);
 }
 
-function setVsFighterMedia(imgEl, videoEl, rawUrl) {
+function isWebmVideoUrl(rawUrl) {
+  const clean = String(rawUrl || '').trim().toLowerCase().split('#')[0].split('?')[0];
+  return clean.endsWith('.webm') || clean.startsWith('data:video/webm');
+}
+
+function ensureVsVideoElement(imgEl, videoEl, fallbackId) {
+  if (videoEl) return videoEl;
+  if (!imgEl || !imgEl.parentElement) return null;
+  const created = document.createElement('video');
+  created.id = fallbackId;
+  created.className = 'fighter-avatar-video is-hidden';
+  created.setAttribute('autoplay', '');
+  created.setAttribute('loop', '');
+  created.setAttribute('muted', '');
+  created.setAttribute('playsinline', '');
+  created.setAttribute('preload', 'auto');
+  imgEl.parentElement.insertBefore(created, imgEl.nextSibling);
+  return created;
+}
+
+function playLoopingFighterVideo(videoEl) {
+  if (!videoEl || !videoEl.src) return;
+  videoEl.loop = true;
+  videoEl.muted = true;
+  videoEl.defaultMuted = true;
+  videoEl.playsInline = true;
+  videoEl.autoplay = true;
+  videoEl.setAttribute('loop', '');
+  videoEl.setAttribute('muted', '');
+  videoEl.setAttribute('playsinline', '');
+  videoEl.setAttribute('autoplay', '');
+  const p = videoEl.play();
+  if (p && typeof p.catch === 'function') {
+    p.catch(() => {});
+  }
+}
+
+function setVsFighterMedia(imgEl, videoEl, rawUrl, fallbackId) {
   const url = String(rawUrl || '').trim();
-  if (isFighterVideoUrl(url) && videoEl) {
-    if (imgEl) imgEl.classList.add('is-hidden');
-    videoEl.classList.remove('is-hidden');
-    if (videoEl.getAttribute('data-src') !== url) {
-      videoEl.setAttribute('data-src', url);
-      videoEl.src = url;
-      videoEl.load();
+  const targetVideo = ensureVsVideoElement(imgEl, videoEl, fallbackId);
+
+  if (isFighterVideoUrl(url) && targetVideo) {
+    if (imgEl) {
+      imgEl.classList.add('is-hidden');
+      imgEl.style.display = 'none';
     }
-    videoEl.loop = true;
-    videoEl.muted = true;
-    videoEl.playsInline = true;
-    try { videoEl.currentTime = 0; } catch (e) {}
-    videoEl.play().catch(() => {});
+    targetVideo.classList.remove('is-hidden', 'is-video-cover', 'is-video-contain');
+    targetVideo.classList.add(isWebmVideoUrl(url) ? 'is-video-contain' : 'is-video-cover');
+    targetVideo.style.display = 'block';
+
+    if (!targetVideo.dataset.loopBound) {
+      targetVideo.dataset.loopBound = '1';
+      targetVideo.addEventListener('ended', () => {
+        try { targetVideo.currentTime = 0; } catch (e) {}
+        playLoopingFighterVideo(targetVideo);
+      });
+    }
+
+    const srcChanged = targetVideo.getAttribute('data-src') !== url;
+    if (srcChanged) {
+      targetVideo.setAttribute('data-src', url);
+      targetVideo.src = url;
+      targetVideo.addEventListener('canplay', () => playLoopingFighterVideo(targetVideo), { once: true });
+      targetVideo.addEventListener('loadeddata', () => playLoopingFighterVideo(targetVideo), { once: true });
+      targetVideo.load();
+    }
+    playLoopingFighterVideo(targetVideo);
+    return targetVideo;
   } else {
-    if (videoEl) {
-      try { videoEl.pause(); } catch (e) {}
-      videoEl.classList.add('is-hidden');
-      videoEl.removeAttribute('src');
-      videoEl.removeAttribute('data-src');
+    if (targetVideo) {
+      try { targetVideo.pause(); } catch (e) {}
+      targetVideo.classList.add('is-hidden');
+      targetVideo.style.display = 'none';
+      targetVideo.removeAttribute('src');
+      targetVideo.removeAttribute('data-src');
     }
     if (imgEl) {
       imgEl.classList.remove('is-hidden');
+      imgEl.style.display = '';
       imgEl.src = url || '/assets/boxer-placeholder.svg';
     }
+    return targetVideo;
   }
 }
 
@@ -155,13 +211,27 @@ function showVsOverlay(fight) {
   if (vsFightTitle) vsFightTitle.textContent = fight.title || 'PELEA ESTELAR';
   if (vsFightSubtitle) vsFightSubtitle.textContent = fight.subtitle || `${fight.category || 'PESO MEDIO'} • ${fight.rounds || '3 ROUNDS'}`;
 
+  // Activar capa VS primero para que Chromium/OBS permita reproducción inmediata de <video>
+  const wasAlreadyActive = isVsActive && vsOverlay.classList.contains('is-active');
+  isVsActive = true;
+  document.body.classList.add('vs-active');
+  if (typeof stopAllOverlayTts === 'function') stopAllOverlayTts();
+  else if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+
+  vsOverlay.classList.remove('is-exiting');
+  if (!wasAlreadyActive) {
+    vsOverlay.classList.remove('is-active');
+    void vsOverlay.offsetWidth; // Reflow para disparar el SLAM de impacto
+  }
+  vsOverlay.classList.add('is-active');
+
   // Peleador 1
   const f1 = fight.fighter1 || {};
   if (vsF1Name) vsF1Name.textContent = f1.name || 'PELEADOR 1';
   if (vsF1Nick) vsF1Nick.textContent = f1.nickname ? `“${f1.nickname.replace(/["“”]/g, '')}”` : '';
   if (vsF1Weight) vsF1Weight.textContent = f1.weight || '-- KG';
   if (vsF1Height) vsF1Height.textContent = f1.height || '-- M';
-  setVsFighterMedia(vsF1Photo, vsF1Video, f1.photo);
+  setVsFighterMedia(vsF1Photo, vsF1Video, f1.photo, 'vs-f1-video');
   if (vsF1Wins) vsF1Wins.textContent = f1.record?.wins ?? (f1.wins ?? 0);
   if (vsF1Draws) vsF1Draws.textContent = f1.record?.draws ?? (f1.draws ?? 0);
   if (vsF1Losses) vsF1Losses.textContent = f1.record?.losses ?? (f1.losses ?? 0);
@@ -173,21 +243,11 @@ function showVsOverlay(fight) {
   if (vsF2Nick) vsF2Nick.textContent = f2.nickname ? `“${f2.nickname.replace(/["“”]/g, '')}”` : '';
   if (vsF2Weight) vsF2Weight.textContent = f2.weight || '-- KG';
   if (vsF2Height) vsF2Height.textContent = f2.height || '-- M';
-  setVsFighterMedia(vsF2Photo, vsF2Video, f2.photo);
+  setVsFighterMedia(vsF2Photo, vsF2Video, f2.photo, 'vs-f2-video');
   if (vsF2Wins) vsF2Wins.textContent = f2.record?.wins ?? (f2.wins ?? 0);
   if (vsF2Draws) vsF2Draws.textContent = f2.record?.draws ?? (f2.draws ?? 0);
   if (vsF2Losses) vsF2Losses.textContent = f2.record?.losses ?? (f2.losses ?? 0);
   renderCornerTag(vsF2CornerTag, vsF2CornerText, f2.corner || 'blue');
-
-  isVsActive = true;
-  document.body.classList.add('vs-active');
-  if (typeof stopAllOverlayTts === 'function') stopAllOverlayTts();
-  else if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-
-  vsOverlay.classList.remove('is-exiting');
-  vsOverlay.classList.remove('is-active');
-  void vsOverlay.offsetWidth; // Reflow para disparar el SLAM de impacto
-  vsOverlay.classList.add('is-active');
 }
 
 function hideVsOverlay() {
