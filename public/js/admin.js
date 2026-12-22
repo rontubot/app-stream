@@ -1350,7 +1350,7 @@ if (btnDeckCreateFight) {
       if (ruleDescEl) ruleDescEl.textContent = st.currentRule.description;
     } else {
       if (ruleTitleEl) ruleTitleEl.textContent = '🥊 Sin desafío activo';
-      if (ruleDescEl) ruleDescEl.textContent = 'Al iniciar cada round la ruleta gira automáticamente y vuelve a girar cada 30s.';
+      if (ruleDescEl) ruleDescEl.textContent = 'El primer giro se activa a los 30s de empezar cada round y luego gira cada 30s.';
     }
   }
 

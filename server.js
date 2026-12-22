@@ -5132,11 +5132,13 @@ function handleVeladaRestEnd() {
   veladaState.phase = 'fighting';
   veladaState.roundTimeLeft = veladaState.roundDuration;
   veladaState.rouletteTimeLeft = veladaState.rouletteInterval;
+  veladaState.currentRule = null;
+  veladaState.rouletteSpinning = false;
   veladaState.bannerAlert = null;
 
   io.emit('velada-sound', 'bell');
-  logVeladaEvent(`🥊 Campana de Nuevo Round: Inicio del Round ${veladaState.currentRound}`);
-  executeVeladaRouletteSpin();
+  logVeladaEvent(`🥊 Campana de Nuevo Round: Inicio del Round ${veladaState.currentRound} (1er giro en 30s)`);
+  broadcastVeladaState();
 }
 
 setInterval(() => {
@@ -5242,9 +5244,7 @@ function processVeladaAction(action, data = {}) {
         veladaState.winnerDeclaration = null;
         veladaState.bannerAlert = null;
         io.emit('velada-sound', 'bell');
-        logVeladaEvent('🔥 ¡Combate 1v1 iniciado! Round 1 (1:30)');
-        executeVeladaRouletteSpin();
-        return;
+        logVeladaEvent('🔥 ¡Combate 1v1 iniciado! Round 1 (1:30 — 1er giro en 30s)');
       } else if (veladaState.phase === 'paused' || veladaState.phase === 'recovery') {
         veladaState.phase = 'fighting';
         veladaState.recoveryRunning = false;
