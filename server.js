@@ -492,6 +492,8 @@ let liveState = {
     ttsRate: 0.93,
     ttsPitch: 0.82,
     ttsVoiceName: '',
+    youtubeUrl: 'https://studio.youtube.com/live_chat?is_popout=1&v=V1DwAjQteUM',
+    youtubeVideoId: 'V1DwAjQteUM',
     lastMessage: null
   },
   eventCountdown: {
@@ -786,6 +788,12 @@ function loadSettings() {
         if (typeof data.chatOverlay.ttsVoiceName === 'string') {
           liveState.chatOverlay.ttsVoiceName = data.chatOverlay.ttsVoiceName;
         }
+        if (typeof data.chatOverlay.youtubeUrl === 'string' && data.chatOverlay.youtubeUrl.trim()) {
+          liveState.chatOverlay.youtubeUrl = data.chatOverlay.youtubeUrl.trim();
+        }
+        if (typeof data.chatOverlay.youtubeVideoId === 'string' && data.chatOverlay.youtubeVideoId.trim()) {
+          liveState.chatOverlay.youtubeVideoId = data.chatOverlay.youtubeVideoId.trim();
+        }
       }
       if (data.eventCountdown && typeof data.eventCountdown === 'object') {
         if (typeof data.eventCountdown.enabled === 'boolean') {
@@ -946,7 +954,9 @@ function getSettingsPayload() {
       ttsStyle: liveState.chatOverlay.ttsStyle || 'equipo',
       ttsRate: liveState.chatOverlay.ttsRate || 0.93,
       ttsPitch: liveState.chatOverlay.ttsPitch || 0.82,
-      ttsVoiceName: liveState.chatOverlay.ttsVoiceName || ''
+      ttsVoiceName: liveState.chatOverlay.ttsVoiceName || '',
+      youtubeUrl: liveState.chatOverlay.youtubeUrl || 'https://studio.youtube.com/live_chat?is_popout=1&v=V1DwAjQteUM',
+      youtubeVideoId: liveState.chatOverlay.youtubeVideoId || 'V1DwAjQteUM'
     },
     eventCountdown: {
       enabled: !!liveState.eventCountdown.enabled,
@@ -6470,6 +6480,7 @@ io.on('connection', async (socket) => {
       ttsRate: typeof data.ttsRate === 'number' && !isNaN(data.ttsRate) ? data.ttsRate : (liveState.chatOverlay.ttsRate || 0.93),
       ttsPitch: typeof data.ttsPitch === 'number' && !isNaN(data.ttsPitch) ? data.ttsPitch : (liveState.chatOverlay.ttsPitch || 0.82),
       ttsVoiceName: typeof data.ttsVoiceName === 'string' ? data.ttsVoiceName : (liveState.chatOverlay.ttsVoiceName || ''),
+      platform: data.platform === 'youtube' ? 'youtube' : 'kick',
       source: 'manual',
       isTest: Boolean(data.isTest),
       timestamp: Date.now()
@@ -6688,6 +6699,34 @@ io.on('connection', async (socket) => {
     if (typeof data.voiceName === 'string') liveState.chatOverlay.ttsVoiceName = data.voiceName;
     saveSettings();
     io.emit('state-update', liveState);
+  });
+
+  socket.on('update-youtube-chat-url', (data, callback) => {
+    if (!isAuthorized()) {
+      if (typeof callback === 'function') callback({ success: false, error: 'No autorizado' });
+      return;
+    }
+    const rawInput = (data && typeof data.url === 'string') ? data.url.trim() : '';
+    const videoId = extractYouTubeLiveVideoId(rawInput);
+    if (!videoId) {
+      if (typeof callback === 'function') {
+        callback({ success: false, error: 'Link o ID de YouTube Live inválido. Pegá el link del chat o del directo.' });
+      }
+      return;
+    }
+    const normalizedUrl = rawInput.startsWith('http')
+      ? rawInput
+      : `https://studio.youtube.com/live_chat?is_popout=1&v=${videoId}`;
+
+    liveState.chatOverlay.youtubeUrl = normalizedUrl;
+    liveState.chatOverlay.youtubeVideoId = videoId;
+    saveSettings();
+    io.emit('state-update', liveState);
+
+    restartYouTubeChatListener(videoId, normalizedUrl);
+    if (typeof callback === 'function') {
+      callback({ success: true, videoId, url: normalizedUrl });
+    }
   });
 
   socket.on('save-fight', (fightData, callback) => {
@@ -7320,8 +7359,9 @@ io.on('connection', async (socket) => {
     }
   });
 
-  // Enviar estado de Kick Chat al conectarse el socket
+  // Enviar estado de Kick Chat y YouTube Live Chat al conectarse el socket
   socket.emit('kick-chat-status', kickChatState);
+  socket.emit('youtube-chat-status', youtubeChatState);
 
   // Manejo de desconexión para limpiar WebRTC, presencia de Admin, jugadores de Quiz y sala de espera
   socket.on('disconnect', () => {
@@ -7949,6 +7989,7 @@ function emitKickBotAlertAndTts({ actionType, targetUser, amount = '', count = n
     ttsPitch: liveState.chatOverlay.ttsPitch || 0.82,
     ttsVoiceName: liveState.chatOverlay.ttsVoiceName || '',
     timestamp: Date.now(),
+    platform: 'kick',
     source: 'kickbot'
   };
 
@@ -8148,6 +8189,7 @@ function handleKickChatEvent(eventName, rawEventData) {
     ttsPitch: liveState.chatOverlay.ttsPitch || 0.82,
     ttsVoiceName: liveState.chatOverlay.ttsVoiceName || '',
     timestamp: Date.now(),
+    platform: 'kick',
     source: 'kick'
   };
 
@@ -8435,6 +8477,529 @@ async function initKickChatListener() {
   }
 }
 
+// ============================================================
+// INTEGRACIÓN YOUTUBE LIVE CHAT EN VIVO (YouTube InnerTube Polling)
+// Detecta comando configurado (ej. !anuncio) Y Super Chats / Membresías
+// URL por defecto: https://studio.youtube.com/live_chat?is_popout=1&v=V1DwAjQteUM
+// ============================================================
+const DEFAULT_YOUTUBE_LIVE_URL = 'https://studio.youtube.com/live_chat?is_popout=1&v=V1DwAjQteUM';
+const DEFAULT_YOUTUBE_VIDEO_ID = 'V1DwAjQteUM';
+
+let youtubeChatState = {
+  connected: false,
+  videoId: DEFAULT_YOUTUBE_VIDEO_ID,
+  url: DEFAULT_YOUTUBE_LIVE_URL,
+  statusMessage: 'Iniciando conexión con YouTube Live...',
+  lastPoll: null,
+  recentAnnouncements: []
+};
+
+const seenYoutubeMsgIds = new Set();
+let youtubePollTimer = null;
+let youtubeChatSessionId = 0;
+
+function extractYouTubeLiveVideoId(rawInput) {
+  const str = String(rawInput || '').trim();
+  if (!str) return null;
+  if (/^[a-zA-Z0-9_-]{11}$/.test(str)) return str;
+
+  try {
+    const parsed = new URL(str.startsWith('http') ? str : `https://${str}`);
+    const vParam = parsed.searchParams.get('v');
+    if (vParam && /^[a-zA-Z0-9_-]{11}$/.test(vParam)) return vParam;
+
+    const host = parsed.hostname.toLowerCase();
+    if (host === 'youtu.be') {
+      const seg = parsed.pathname.split('/').filter(Boolean)[0];
+      if (seg && /^[a-zA-Z0-9_-]{11}$/.test(seg)) return seg;
+    }
+
+    const pathMatch = parsed.pathname.match(/\/(?:live|embed|shorts|v)\/([a-zA-Z0-9_-]{11})/);
+    if (pathMatch) return pathMatch[1];
+  } catch (e) {
+    // Fallback regex
+  }
+
+  const fallbackMatch = str.match(/(?:[?&]v=|\/live\/|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
+  return fallbackMatch ? fallbackMatch[1] : null;
+}
+
+app.get('/api/youtube/chat/status', (req, res) => {
+  res.json(youtubeChatState);
+});
+
+function extractYouTubeRunsText(runs) {
+  if (!Array.isArray(runs)) return '';
+  return runs
+    .map((part) => {
+      if (!part || typeof part !== 'object') return '';
+      if (typeof part.text === 'string') return part.text;
+      if (part.emoji && part.emoji.isCustomEmoji !== true) {
+        if (typeof part.emoji.emojiId === 'string' && !part.emoji.emojiId.startsWith('UC')) {
+          return part.emoji.emojiId;
+        }
+      }
+      return '';
+    })
+    .join('')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function extractYouTubeContinuation(obj) {
+  if (!obj || typeof obj !== 'object') return null;
+
+  const checkArr = (arr) => {
+    if (!Array.isArray(arr)) return null;
+    for (const c of arr) {
+      const data = c && (c.invalidationContinuationData || c.timedContinuationData || c.reloadContinuationData);
+      if (data && typeof data.continuation === 'string' && data.continuation.length > 10) {
+        return {
+          continuation: data.continuation,
+          timeoutMs: Number(data.timeoutMs) || 3000
+        };
+      }
+    }
+    return null;
+  };
+
+  // Rutas directas comunes
+  const direct =
+    checkArr(obj?.continuationContents?.liveChatContinuation?.continuations) ||
+    checkArr(obj?.contents?.liveChatRenderer?.continuations) ||
+    checkArr(obj?.contents?.twoColumnWatchNextResults?.conversationBar?.liveChatRenderer?.continuations);
+  if (direct) return direct;
+
+  // Búsqueda BFS segura por si YouTube cambia anidamiento
+  const queue = [obj];
+  const visited = new Set();
+  let steps = 0;
+  while (queue.length > 0 && steps < 4000) {
+    steps++;
+    const cur = queue.shift();
+    if (!cur || typeof cur !== 'object' || visited.has(cur)) continue;
+    visited.add(cur);
+
+    if (cur.liveChatRenderer && Array.isArray(cur.liveChatRenderer.continuations)) {
+      const found = checkArr(cur.liveChatRenderer.continuations);
+      if (found) return found;
+    }
+    if (cur.liveChatContinuation && Array.isArray(cur.liveChatContinuation.continuations)) {
+      const found = checkArr(cur.liveChatContinuation.continuations);
+      if (found) return found;
+    }
+
+    const values = Array.isArray(cur) ? cur : Object.values(cur);
+    for (const val of values) {
+      if (val && typeof val === 'object') queue.push(val);
+    }
+  }
+  return null;
+}
+
+function extractYtInitialDataFromHtml(html) {
+  const markers = [
+    'window["ytInitialData"] = ',
+    'var ytInitialData = ',
+    'ytInitialData = '
+  ];
+  for (const marker of markers) {
+    const idx = html.indexOf(marker);
+    if (idx === -1) continue;
+    const start = html.indexOf('{', idx + marker.length);
+    if (start === -1) continue;
+
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let i = start; i < html.length; i++) {
+      const ch = html[i];
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch === '\\') {
+          escaped = true;
+        } else if (ch === '"') {
+          inString = false;
+        }
+      } else {
+        if (ch === '"') {
+          inString = true;
+        } else if (ch === '{') {
+          depth++;
+        } else if (ch === '}') {
+          depth--;
+          if (depth === 0) {
+            const jsonStr = html.slice(start, i + 1);
+            try {
+              return JSON.parse(jsonStr);
+            } catch (e) {
+              break;
+            }
+          }
+        }
+      }
+    }
+  }
+  return null;
+}
+
+async function bootstrapYouTubeLiveChat(videoId) {
+  const headers = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
+    'Cookie': 'CONSENT=YES+cb.20210328-17-p0.en+FX+667'
+  };
+
+  const urlsToTry = [
+    `https://www.youtube.com/live_chat?is_popout=1&v=${encodeURIComponent(videoId)}`,
+    `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`
+  ];
+
+  let lastError = 'No se encontró un chat en vivo activo para este video';
+
+  for (const targetUrl of urlsToTry) {
+    try {
+      const res = await fetch(targetUrl, { headers });
+      if (!res.ok) {
+        lastError = `HTTP ${res.status} al consultar YouTube`;
+        continue;
+      }
+      const html = await res.text();
+      const apiKeyMatch = html.match(/"INNERTUBE_API_KEY"\s*:\s*"([^"]+)"/);
+      const clientVersionMatch = html.match(/"INNERTUBE_CLIENT_VERSION"\s*:\s*"([^"]+)"/);
+      const apiKey = apiKeyMatch ? apiKeyMatch[1] : null;
+      const clientVersion = clientVersionMatch ? clientVersionMatch[1] : '2.20250101.00.00';
+
+      let continuationInfo = null;
+      const initialData = extractYtInitialDataFromHtml(html);
+      if (initialData) {
+        continuationInfo = extractYouTubeContinuation(initialData);
+      }
+
+      // Respaldo regex directo si ytInitialData cambió de formato
+      if (!continuationInfo) {
+        const contMatch = html.match(/"(?:invalidationContinuationData|timedContinuationData)"\s*:\s*\{[^{}]*"continuation"\s*:\s*"([^"]{15,})"/);
+        if (contMatch) {
+          continuationInfo = { continuation: contMatch[1], timeoutMs: 3000 };
+        }
+      }
+
+      if (apiKey && continuationInfo && continuationInfo.continuation) {
+        return {
+          apiKey,
+          clientVersion,
+          continuation: continuationInfo.continuation,
+          timeoutMs: continuationInfo.timeoutMs || 3000
+        };
+      }
+    } catch (err) {
+      lastError = err.message || 'Error de red con YouTube';
+    }
+  }
+
+  throw new Error(lastError);
+}
+
+function handleYouTubeChatAction(action, isInitialBatch = false) {
+  const item = action?.addChatItemAction?.item;
+  if (!item || typeof item !== 'object') return;
+
+  const textRenderer = item.liveChatTextMessageRenderer;
+  const paidRenderer = item.liveChatPaidMessageRenderer;
+  const stickerRenderer = item.liveChatPaidStickerRenderer;
+  const memberRenderer = item.liveChatMembershipItemRenderer;
+
+  const renderer = textRenderer || paidRenderer || stickerRenderer || memberRenderer;
+  if (!renderer) return;
+
+  const messageId = renderer.id || null;
+  if (messageId && seenYoutubeMsgIds.has(messageId)) return;
+  if (messageId) {
+    seenYoutubeMsgIds.add(messageId);
+    if (seenYoutubeMsgIds.size > 400) {
+      const first = seenYoutubeMsgIds.values().next().value;
+      seenYoutubeMsgIds.delete(first);
+    }
+  }
+
+  // En el primer lote histórico al conectarse, solo indexamos los IDs para no repetir mensajes viejos
+  if (isInitialBatch) return;
+
+  const rawAuthor = String(renderer.authorName?.simpleText || 'Espectador YouTube').trim();
+  const normalizedUser = rawAuthor.startsWith('@') ? rawAuthor : `@${rawAuthor}`;
+
+  // 1. Mensajes de texto normales en el chat de YouTube -> detectar !anuncio (prefijo configurado)
+  if (textRenderer) {
+    const rawContent = extractYouTubeRunsText(textRenderer.message?.runs);
+    if (!rawContent) return;
+
+    console.log(`[YouTube Chat] ${normalizedUser}: ${rawContent}`);
+
+    const configuredPrefix = (liveState.chatOverlay && liveState.chatOverlay.commandPrefix)
+      ? liveState.chatOverlay.commandPrefix.trim()
+      : '!anuncio';
+    const prefixRegex = new RegExp(`^${escapeRegexChars(configuredPrefix)}(?:\\s+([\\s\\S]+))?$`, 'i');
+    const prefixMatch = rawContent.match(prefixRegex);
+    if (!prefixMatch) return;
+
+    const announcementText = String(prefixMatch[1] || '').trim();
+    if (!announcementText) return;
+
+    console.log(`[YouTube Chat] 📢 COMANDO ${configuredPrefix} de ${normalizedUser}: "${announcementText}"`);
+
+    const payload = {
+      user: normalizedUser,
+      text: announcementText,
+      prefix: configuredPrefix,
+      isHighlighted: false,
+      tts: liveState.chatOverlay.ttsEnabled !== false,
+      ttsStyle: liveState.chatOverlay.ttsStyle || 'equipo',
+      ttsRate: liveState.chatOverlay.ttsRate || 0.93,
+      ttsPitch: liveState.chatOverlay.ttsPitch || 0.82,
+      ttsVoiceName: liveState.chatOverlay.ttsVoiceName || '',
+      timestamp: Date.now(),
+      platform: 'youtube',
+      source: 'youtube'
+    };
+
+    liveState.chatOverlay.isVisible = true;
+    liveState.chatOverlay.lastMessage = payload;
+    io.emit('state-update', liveState);
+    io.emit('chat-announcement', payload);
+
+    youtubeChatState.recentAnnouncements.unshift(payload);
+    if (youtubeChatState.recentAnnouncements.length > 20) {
+      youtubeChatState.recentAnnouncements.pop();
+    }
+    return;
+  }
+
+  // 2. Super Chat / Super Sticker / Membresía en YouTube -> Mensaje Destacado con logo de YouTube
+  if (paidRenderer || stickerRenderer || memberRenderer) {
+    const amount = String(
+      paidRenderer?.purchaseAmountText?.simpleText ||
+      stickerRenderer?.purchaseAmountText?.simpleText ||
+      ''
+    ).trim();
+
+    let displayText = '';
+    let badgePrefix = 'DESTACADO';
+    let customTitle = 'MENSAJE DESTACADO';
+
+    if (paidRenderer) {
+      displayText = extractYouTubeRunsText(paidRenderer.message?.runs) || (amount ? `Envió un Super Chat de ${amount}` : 'Envió un Super Chat');
+      badgePrefix = amount ? `SUPER CHAT ${amount}`.slice(0, 22) : 'SUPER CHAT';
+      customTitle = 'SUPER CHAT';
+    } else if (stickerRenderer) {
+      displayText = amount ? `Envió un Super Sticker de ${amount}` : 'Envió un Super Sticker';
+      badgePrefix = amount ? `STICKER ${amount}`.slice(0, 22) : 'SUPER STICKER';
+      customTitle = 'SUPER STICKER';
+    } else if (memberRenderer) {
+      displayText =
+        extractYouTubeRunsText(memberRenderer.message?.runs) ||
+        extractYouTubeRunsText(memberRenderer.headerSubtext?.runs) ||
+        'Se unió como miembro del canal';
+      badgePrefix = 'MIEMBRO';
+      customTitle = 'NUEVO MIEMBRO';
+    }
+
+    console.log(`[YouTube Chat] ⭐ ${customTitle} de ${normalizedUser}: "${displayText}"`);
+
+    const payload = {
+      user: normalizedUser,
+      text: displayText,
+      prefix: badgePrefix,
+      customIcon: '⭐',
+      customTitle,
+      isHighlighted: true,
+      tts: liveState.chatOverlay.ttsEnabled !== false,
+      ttsStyle: liveState.chatOverlay.ttsStyle || 'equipo',
+      ttsRate: liveState.chatOverlay.ttsRate || 0.93,
+      ttsPitch: liveState.chatOverlay.ttsPitch || 0.82,
+      ttsVoiceName: liveState.chatOverlay.ttsVoiceName || '',
+      timestamp: Date.now(),
+      platform: 'youtube',
+      source: 'youtube'
+    };
+
+    liveState.chatOverlay.isVisible = true;
+    liveState.chatOverlay.lastMessage = payload;
+    io.emit('state-update', liveState);
+    io.emit('chat-announcement', payload);
+
+    youtubeChatState.recentAnnouncements.unshift(payload);
+    if (youtubeChatState.recentAnnouncements.length > 20) {
+      youtubeChatState.recentAnnouncements.pop();
+    }
+  }
+}
+
+function stopYouTubeChatListener() {
+  youtubeChatSessionId++;
+  if (youtubePollTimer) {
+    clearTimeout(youtubePollTimer);
+    youtubePollTimer = null;
+  }
+}
+
+function scheduleYouTubeReconnect(sessionId, delayMs = 12000) {
+  if (sessionId !== youtubeChatSessionId) return;
+  if (youtubePollTimer) {
+    clearTimeout(youtubePollTimer);
+    youtubePollTimer = null;
+  }
+  youtubePollTimer = setTimeout(() => {
+    youtubePollTimer = null;
+    if (sessionId === youtubeChatSessionId) {
+      initYouTubeChatListener(sessionId);
+    }
+  }, delayMs);
+}
+
+async function pollYouTubeLiveChat(sessionId, ctx, isInitialBatch = false) {
+  if (sessionId !== youtubeChatSessionId) return;
+
+  try {
+    const res = await fetch(`https://www.youtube.com/youtubei/v1/live_chat/get_live_chat?key=${encodeURIComponent(ctx.apiKey)}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        'Origin': 'https://www.youtube.com',
+        'Referer': `https://www.youtube.com/live_chat?is_popout=1&v=${encodeURIComponent(ctx.videoId)}`
+      },
+      body: JSON.stringify({
+        context: {
+          client: {
+            clientName: 'WEB',
+            clientVersion: ctx.clientVersion || '2.20250101.00.00',
+            hl: 'es',
+            gl: 'AR'
+          }
+        },
+        continuation: ctx.continuation
+      })
+    });
+
+    if (sessionId !== youtubeChatSessionId) return;
+
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status} en get_live_chat`);
+    }
+
+    const data = await res.json();
+    if (sessionId !== youtubeChatSessionId) return;
+
+    const liveChatCont = data?.continuationContents?.liveChatContinuation;
+    if (!liveChatCont) {
+      youtubeChatState.connected = false;
+      youtubeChatState.statusMessage = 'Stream offline o chat finalizado. Reintentando...';
+      io.emit('youtube-chat-status', youtubeChatState);
+      scheduleYouTubeReconnect(sessionId, 15000);
+      return;
+    }
+
+    if (!youtubeChatState.connected) {
+      youtubeChatState.connected = true;
+      youtubeChatState.statusMessage = `Conectado en vivo (ID: ${ctx.videoId})`;
+      console.log(`[YouTube Chat] ✅ CONECTADO AL CHAT EN VIVO DE YOUTUBE (v=${ctx.videoId})`);
+      io.emit('youtube-chat-status', youtubeChatState);
+    }
+    youtubeChatState.lastPoll = Date.now();
+
+    const actions = Array.isArray(liveChatCont.actions) ? liveChatCont.actions : [];
+    for (const action of actions) {
+      handleYouTubeChatAction(action, isInitialBatch);
+    }
+
+    const nextCont = extractYouTubeContinuation(data);
+    if (!nextCont || !nextCont.continuation) {
+      youtubeChatState.connected = false;
+      youtubeChatState.statusMessage = 'Sin token de continuación. Reconectando...';
+      io.emit('youtube-chat-status', youtubeChatState);
+      scheduleYouTubeReconnect(sessionId, 12000);
+      return;
+    }
+
+    ctx.continuation = nextCont.continuation;
+    const waitMs = Math.max(2000, Math.min(6000, Number(nextCont.timeoutMs) || 3000));
+    youtubePollTimer = setTimeout(() => {
+      youtubePollTimer = null;
+      pollYouTubeLiveChat(sessionId, ctx, false);
+    }, waitMs);
+  } catch (err) {
+    if (sessionId !== youtubeChatSessionId) return;
+    youtubeChatState.connected = false;
+    youtubeChatState.statusMessage = `Reconectando YouTube Chat... (${err.message || 'error'})`;
+    io.emit('youtube-chat-status', youtubeChatState);
+    console.warn('[YouTube Chat] Error en polling:', err.message, 'Reintentando en 10s...');
+    scheduleYouTubeReconnect(sessionId, 10000);
+  }
+}
+
+async function initYouTubeChatListener(expectedSessionId = null) {
+  const sessionId = expectedSessionId !== null ? expectedSessionId : youtubeChatSessionId;
+  if (sessionId !== youtubeChatSessionId) return;
+
+  const configuredUrl = (liveState.chatOverlay && liveState.chatOverlay.youtubeUrl) || DEFAULT_YOUTUBE_LIVE_URL;
+  const configuredVideoId =
+    extractYouTubeLiveVideoId(configuredUrl) ||
+    (liveState.chatOverlay && liveState.chatOverlay.youtubeVideoId) ||
+    DEFAULT_YOUTUBE_VIDEO_ID;
+
+  youtubeChatState.videoId = configuredVideoId;
+  youtubeChatState.url = configuredUrl;
+
+  if (!configuredVideoId) {
+    youtubeChatState.connected = false;
+    youtubeChatState.statusMessage = 'Sin link de YouTube Live configurado';
+    io.emit('youtube-chat-status', youtubeChatState);
+    return;
+  }
+
+  try {
+    console.log(`[YouTube Chat] Iniciando conexión en vivo para video "${configuredVideoId}"...`);
+    youtubeChatState.statusMessage = `Conectando con YouTube Live (${configuredVideoId})...`;
+    io.emit('youtube-chat-status', youtubeChatState);
+
+    const boot = await bootstrapYouTubeLiveChat(configuredVideoId);
+    if (sessionId !== youtubeChatSessionId) return;
+
+    youtubeChatState.connected = true;
+    youtubeChatState.statusMessage = `Conectado en vivo (ID: ${configuredVideoId})`;
+    youtubeChatState.lastPoll = Date.now();
+    console.log(`[YouTube Chat] ✅ SESIÓN INICIADA PARA YOUTUBE LIVE (v=${configuredVideoId})`);
+    io.emit('youtube-chat-status', youtubeChatState);
+
+    pollYouTubeLiveChat(sessionId, {
+      videoId: configuredVideoId,
+      apiKey: boot.apiKey,
+      clientVersion: boot.clientVersion,
+      continuation: boot.continuation
+    }, true);
+  } catch (err) {
+    if (sessionId !== youtubeChatSessionId) return;
+    youtubeChatState.connected = false;
+    youtubeChatState.statusMessage = `Esperando directo activo en YouTube (${configuredVideoId})...`;
+    io.emit('youtube-chat-status', youtubeChatState);
+    console.warn(`[YouTube Chat] No disponible aún (${err.message}). Reintentando en 15s...`);
+    scheduleYouTubeReconnect(sessionId, 15000);
+  }
+}
+
+function restartYouTubeChatListener(videoId, url) {
+  stopYouTubeChatListener();
+  seenYoutubeMsgIds.clear();
+  youtubeChatState.connected = false;
+  youtubeChatState.videoId = videoId;
+  youtubeChatState.url = url;
+  youtubeChatState.statusMessage = `Conectando con YouTube Live (${videoId})...`;
+  io.emit('youtube-chat-status', youtubeChatState);
+  initYouTubeChatListener(youtubeChatSessionId);
+}
+
 server.listen(PORT, () => {
   console.log(`===============================================`);
   console.log(`🚀 Stream Overlay App corriendo en puerto ${PORT}`);
@@ -8445,8 +9010,10 @@ server.listen(PORT, () => {
   console.log(`🚨 Botón Móvil Trivia: http://localhost:${PORT}/buzzer`);
   console.log(`💾 Persistencia:       ACTIVA`);
   console.log(`🟢 Kick Chat Bot:      @${KICK_CHANNEL_SLUG} (Canal ${KICK_CHANNEL_ID})`);
+  console.log(`🔴 YouTube Chat Bot:   v=${liveState.chatOverlay.youtubeVideoId || DEFAULT_YOUTUBE_VIDEO_ID}`);
   console.log(`===============================================`);
 
-  // Iniciar conexión automática con el chat en vivo de Kick
+  // Iniciar conexión automática con el chat en vivo de Kick y YouTube
   setTimeout(initKickChatListener, 1500);
+  setTimeout(() => initYouTubeChatListener(youtubeChatSessionId), 2000);
 });

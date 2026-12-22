@@ -17,7 +17,9 @@
     "ttsStyle": "equipo",
     "ttsRate": 0.93,
     "ttsPitch": 0.82,
-    "ttsVoiceName": ""
+    "ttsVoiceName": "",
+    "youtubeUrl": "https://studio.youtube.com/live_chat?is_popout=1&v=V1DwAjQteUM",
+    "youtubeVideoId": "V1DwAjQteUM"
   },
   "eventCountdown": {
     "enabled": false,

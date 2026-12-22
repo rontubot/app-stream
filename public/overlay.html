@@ -8,7 +8,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
   <link rel="icon" type="image/png" sizes="192x192" href="/assets/favicon-192.png">
   <link rel="apple-touch-icon" href="/assets/favicon-192.png">
-  <link rel="stylesheet" href="/css/overlay.css?v=20261129g">
+  <link rel="stylesheet" href="/css/overlay.css?v=20261221a">
   <link rel="stylesheet" href="/css/multicam.css">
 </head>
 <body>
@@ -23,7 +23,7 @@
       <!-- Contenedor Principal Simétrico Centrado -->
       <div class="hud-container hud-container-centered">
         
-        <!-- ALA IZQUIERDA: Estado en Vivo y Canal Kick -->
+        <!-- ALA IZQUIERDA: Estado en Vivo y Plataformas (Kick + YouTube) -->
         <div class="hud-wing hud-wing-left">
           <div class="hud-badge-live">
             <span class="hud-live-dot"></span>
@@ -31,6 +31,8 @@
           </div>
           <div class="hud-platform-tag">
             <img src="/assets/logo-kick.png" class="hud-kick-icon" alt="Kick">
+            <span class="hud-platform-sep"></span>
+            <img src="/assets/logo-youtube.svg" class="hud-youtube-icon" alt="YouTube">
             <span class="hud-kick-name">BIRRAVERDE</span>
           </div>
         </div>
@@ -59,7 +61,7 @@
               </div>
               <div class="hud-ticker-item" id="hud-ticker-item-live">
                 <span class="hud-feed-badge">🔥</span>
-                <span class="hud-ticker-text" id="hud-ticker-main-text">KICK.COM/BIRRAVERDE</span>
+                <span class="hud-ticker-text" id="hud-ticker-main-text">KICK &amp; YOUTUBE • BIRRAVERDE</span>
               </div>
             </div>
 
@@ -101,10 +103,12 @@
           <div class="presenter-name"></div>
           <div class="presenter-nickname"></div>
         </div>
-        <!-- Fila Inferior Izquierda: Kick Logo y Handle -->
+        <!-- Fila Inferior Izquierda: Logos Kick + YouTube y Handle -->
         <div class="overlay-bottom-left">
           <div class="platform-badge">
             <img src="/assets/logo-kick.png" class="kick-logo-img" alt="KICK">
+            <span class="platform-badge-sep"></span>
+            <img src="/assets/logo-youtube.svg" class="youtube-logo-img" alt="YOUTUBE">
           </div>
           <div class="presenter-handle"></div>
         </div>
@@ -122,10 +126,12 @@
           <div class="presenter-name"></div>
           <div class="presenter-nickname"></div>
         </div>
-        <!-- Fila Inferior Izquierda: Kick Logo y Handle -->
+        <!-- Fila Inferior Izquierda: Logos Kick + YouTube y Handle -->
         <div class="overlay-bottom-left">
           <div class="platform-badge">
             <img src="/assets/logo-kick.png" class="kick-logo-img" alt="KICK">
+            <span class="platform-badge-sep"></span>
+            <img src="/assets/logo-youtube.svg" class="youtube-logo-img" alt="YOUTUBE">
           </div>
           <div class="presenter-handle"></div>
         </div>
@@ -449,7 +455,7 @@
                   <span class="quiz-opt-diamond"></span>
                   <span class="quiz-opt-letter">A</span>
                 </div>
-                <div class="quiz-opt-text" id="quiz-obs-text-A">En el canal oficial de BirraVerde en Kick</div>
+                <div class="quiz-opt-text" id="quiz-obs-text-A">En el canal oficial de BirraVerde en Kick y YouTube</div>
                 <div class="quiz-opt-badge" id="quiz-obs-badge-A">✓ CORRECTA</div>
               </div>
             </div>
@@ -518,6 +524,7 @@
             <span class="chat-hud-icon" id="chat-hud-icon">📢</span>
             <span class="chat-hud-title" id="chat-hud-title">ANUNCIO DESTACADO</span>
             <span class="chat-hud-prefix" id="chat-hud-prefix-badge">!anuncio</span>
+            <span class="chat-hud-platform-badge is-hidden" id="chat-hud-platform-badge" aria-hidden="true"></span>
           </div>
 
           <!-- Indicador de Lectura TTS -->

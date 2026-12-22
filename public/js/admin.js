@@ -716,6 +716,14 @@ socket.on('state-update', (state) => {
         : (state.chatOverlay.ttsVoiceName || 'es-ES-AlvaroNeural');
       selectTtsVoice.value = normalizedVoice;
     }
+    const inputYtChatUrl = document.getElementById('input-youtube-chat-url');
+    const linkOpenYtChat = document.getElementById('link-open-youtube-chat');
+    if (inputYtChatUrl && document.activeElement !== inputYtChatUrl && state.chatOverlay.youtubeUrl) {
+      inputYtChatUrl.value = state.chatOverlay.youtubeUrl;
+    }
+    if (linkOpenYtChat && state.chatOverlay.youtubeUrl) {
+      linkOpenYtChat.href = state.chatOverlay.youtubeUrl;
+    }
   }
 
   // Estado de Mute Maestro Global en OBS
@@ -1582,8 +1590,10 @@ function renderPresentersGrid() {
       <div>
         <div class="flex items-center justify-between mb-2">
           <div class="flex items-center gap-2">
-            <span class="px-2 py-0.5 rounded border border-cyber-green/40 bg-cyber-green/10 flex items-center gap-1 shadow-[0_0_8px_rgba(0,255,102,0.15)]">
-              <img src="/assets/logo-kick.png" class="h-3.5 w-auto object-contain" alt="KICK">
+            <span class="px-2 py-0.5 rounded border border-cyber-green/40 bg-cyber-green/10 flex items-center gap-1.5 shadow-[0_0_8px_rgba(0,255,102,0.15)]">
+              <img src="/assets/logo-kick.png" class="h-3 w-auto object-contain" alt="KICK">
+              <span class="w-px h-3 bg-white/25"></span>
+              <img src="/assets/logo-youtube.svg" class="h-3 w-auto object-contain" alt="YOUTUBE">
             </span>
             <span class="text-xs text-gray-300 font-mono">${p.handle || ''}</span>
           </div>
@@ -2445,10 +2455,13 @@ if (btnSendAnnouncement) {
     const rate = selectTtsRate ? parseFloat(selectTtsRate.value) : 0.93;
     const pitch = selectTtsPitch ? parseFloat(selectTtsPitch.value) : 0.82;
     const voiceName = selectTtsVoice ? selectTtsVoice.value : '';
+    const selectPlatform = document.getElementById('select-announcement-platform');
+    const platform = selectPlatform ? selectPlatform.value : 'kick';
 
     socket.emit('trigger-chat-announcement', {
       user: user,
       text: text,
+      platform: platform,
       tts: currentLiveState.chatOverlay ? currentLiveState.chatOverlay.ttsEnabled !== false : true,
       isTest: true,
       ttsStyle: style,
@@ -2457,7 +2470,7 @@ if (btnSendAnnouncement) {
       ttsVoiceName: voiceName
     });
 
-    showToast(`📢 Anuncio enviado al Overlay de OBS: ${user}`);
+    showToast(`📢 Anuncio (${platform === 'youtube' ? 'YouTube' : 'Kick'}) enviado al Overlay de OBS: ${user}`);
   });
 
   if (inputAnnouncementText) {
@@ -2477,7 +2490,7 @@ if (btnHideAnnouncement) {
   });
 }
 
-// Conexión y Notificaciones de Kick Chat
+// Conexión y Notificaciones de Kick Chat y YouTube Live Chat
 socket.on('kick-chat-status', (status) => {
   const kickDot = document.getElementById('kick-chat-dot');
   if (kickDot) {
@@ -2491,6 +2504,55 @@ socket.on('kick-chat-status', (status) => {
   }
 });
 
+socket.on('youtube-chat-status', (status) => {
+  const ytDot = document.getElementById('youtube-chat-dot');
+  const ytText = document.getElementById('youtube-chat-status-text');
+  const ytLink = document.getElementById('link-open-youtube-chat');
+  if (ytDot) {
+    if (status && status.connected) {
+      ytDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0';
+      ytDot.title = `Conectado a YouTube Live (${status.videoId || ''})`;
+    } else {
+      ytDot.className = 'w-2.5 h-2.5 rounded-full bg-yellow-500 animate-pulse shrink-0';
+      ytDot.title = (status && status.statusMessage) || 'Reconectando a YouTube Live Chat...';
+    }
+  }
+  if (ytText && status && status.statusMessage) {
+    ytText.textContent = status.statusMessage;
+  }
+  if (ytLink && status && status.url) {
+    ytLink.href = status.url;
+  }
+});
+
+const btnSaveYoutubeChat = document.getElementById('btn-save-youtube-chat');
+const inputYoutubeChatUrl = document.getElementById('input-youtube-chat-url');
+if (btnSaveYoutubeChat && inputYoutubeChatUrl) {
+  const saveYoutubeChatUrl = () => {
+    const url = inputYoutubeChatUrl.value.trim();
+    if (!url) {
+      showToast('⚠️ Pegá el link del chat o directo de YouTube Live', 'error');
+      return;
+    }
+    btnSaveYoutubeChat.disabled = true;
+    socket.emit('update-youtube-chat-url', { url }, (res) => {
+      btnSaveYoutubeChat.disabled = false;
+      if (res && res.success) {
+        showToast(`🔴 YouTube Live Chat actualizado (ID: ${res.videoId})`);
+      } else {
+        showToast(`⚠️ ${(res && res.error) || 'No se pudo actualizar el link de YouTube'}`, 'error');
+      }
+    });
+  };
+  btnSaveYoutubeChat.addEventListener('click', saveYoutubeChatUrl);
+  inputYoutubeChatUrl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      saveYoutubeChatUrl();
+    }
+  });
+}
+
 socket.on('chat-announcement', (payload) => {
   if (!payload) return;
   if (payload.source === 'kickbot') {
@@ -2499,6 +2561,8 @@ socket.on('chat-announcement', (payload) => {
     showToast(`${icon} ${label}: ${payload.user}`);
   } else if (payload.source === 'kick') {
     showToast(`📢 Anuncio de Kick (${payload.user}): "${payload.text}"`);
+  } else if (payload.source === 'youtube') {
+    showToast(`📢 Anuncio de YouTube (${payload.user}): "${payload.text}"`);
   }
 });
 
@@ -8765,11 +8829,12 @@ function loadSocialVideoAssets() {
       }
     } catch (e) {}
 
-    const [frameImg, kickImg] = await Promise.all([
+    const [frameImg, kickImg, youtubeImg] = await Promise.all([
       loadImageAssetForCanvas('/assets/overlay-frame-clean.png'),
-      loadImageAssetForCanvas('/assets/logo-kick.png')
+      loadImageAssetForCanvas('/assets/logo-kick.png'),
+      loadImageAssetForCanvas('/assets/logo-youtube.svg')
     ]);
-    return { frameImg, kickImg };
+    return { frameImg, kickImg, youtubeImg };
   })().catch((err) => {
     socialVideoAssetsPromise = null;
     throw err;
@@ -8987,7 +9052,7 @@ function renderSocialCardLayer(presenter, assets, cardElapsedSec, bgMode = 'blac
   fillTrackedText(ctx, finalName, topLeftX, topCenterY, 1.5, 'left');
   ctx.restore();
 
-  // 4. Fila Inferior Izquierda: Logo oficial de Kick + Handle (.overlay-bottom-left: top 184, left 84, height 46)
+  // 4. Fila Inferior Izquierda: Logos oficiales de Kick + YouTube + Handle (.overlay-bottom-left: top 184, left 84, height 46)
   const botLeftX = ox + 84;
   const botLeftCenterY = oy + 184 + 23;
   const kickH = 27;
@@ -9004,6 +9069,32 @@ function renderSocialCardLayer(presenter, assets, cardElapsedSec, bgMode = 'blac
   ctx.drawImage(assets.kickImg, botLeftX, Math.round(botLeftCenterY - kickH / 2), kickW, kickH);
   ctx.restore();
 
+  let handleStartX = botLeftX + kickW + 20;
+  if (assets.youtubeImg) {
+    const sepX = botLeftX + kickW + 10;
+    ctx.save();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+    ctx.fillRect(sepX, Math.round(botLeftCenterY - 10), 2, 20);
+    ctx.restore();
+
+    const ytH = 25;
+    const aspectYt = (assets.youtubeImg.naturalWidth && assets.youtubeImg.naturalHeight)
+      ? (assets.youtubeImg.naturalWidth / assets.youtubeImg.naturalHeight)
+      : (64 / 45);
+    const ytW = Math.min(44, Math.round(ytH * aspectYt));
+    const ytX = sepX + 12;
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(255, 0, 0, 0.65)';
+    ctx.shadowBlur = 8;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.drawImage(assets.youtubeImg, ytX, Math.round(botLeftCenterY - ytH / 2), ytW, ytH);
+    ctx.restore();
+
+    handleStartX = ytX + ytW + 18;
+  }
+
   const handleRaw = String((presenter && presenter.handle) || '').toUpperCase();
   if (handleRaw) {
     ctx.save();
@@ -9014,8 +9105,8 @@ function renderSocialCardLayer(presenter, assets, cardElapsedSec, bgMode = 'blac
     ctx.shadowBlur = 4;
     ctx.shadowOffsetX = 0;
     ctx.shadowOffsetY = 2;
-    const handleText = truncateTrackedText(ctx, handleRaw, 320, 1.5);
-    fillTrackedText(ctx, handleText, botLeftX + kickW + 20, botLeftCenterY + 1, 1.5, 'left');
+    const handleText = truncateTrackedText(ctx, handleRaw, 300, 1.5);
+    fillTrackedText(ctx, handleText, handleStartX, botLeftCenterY + 1, 1.5, 'left');
     ctx.restore();
   }
 

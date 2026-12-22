@@ -239,8 +239,8 @@ function renderSlot(slotKey, presenter) {
   s.role.textContent = presenter.role || '';
   s.handle.textContent = presenter.handle || '';
 
-  // Todos los overlays usan obligatoriamente el logo real oficial de Kick
-  s.badge.innerHTML = `<img src="/assets/logo-kick.png" class="kick-logo-img" alt="KICK">`;
+  // Todos los overlays muestran los logos oficiales de Kick + YouTube (multiplataforma)
+  s.badge.innerHTML = `<img src="/assets/logo-kick.png" class="kick-logo-img" alt="KICK"><span class="platform-badge-sep"></span><img src="/assets/logo-youtube.svg" class="youtube-logo-img" alt="YOUTUBE">`;
 
   const accent = presenter.accentColor || '#00ff66';
   s.el.style.setProperty('--accent-color', accent);
@@ -974,6 +974,7 @@ const chatHudIcon = document.getElementById('chat-hud-icon');
 const chatHudTitle = document.getElementById('chat-hud-title');
 const chatAvatarIcon = document.getElementById('chat-avatar-icon');
 const chatHudPrefixBadge = document.getElementById('chat-hud-prefix-badge');
+const chatHudPlatformBadge = document.getElementById('chat-hud-platform-badge');
 const chatHudTtsIndicator = document.getElementById('chat-hud-tts-indicator');
 const chatTtsStatusLabel = document.getElementById('chat-tts-status-label');
 const chatHudUsername = document.getElementById('chat-hud-username');
@@ -1693,11 +1694,11 @@ socket.on('multicam-join-request-tts-ended', () => {
   stopCornerAudioVectorAnimation();
 });
 
-// Recibir nuevo anuncio o mensaje destacado del chat
+// Recibir nuevo anuncio o mensaje destacado del chat (Kick / YouTube)
 socket.on('chat-announcement', (payload) => {
   if (!streamBottomChat || !payload) return;
 
-  // No mostrar anuncios de Kick sobre escenas de pantalla completa ni tabla VS (pero sí permitir pruebas manuales de TTS)
+  // No mostrar anuncios del chat sobre escenas de pantalla completa ni tabla VS (pero sí permitir pruebas manuales de TTS)
   if ((isSceneActive || isVsActive) && !payload.isTest) {
     return;
   }
@@ -1705,11 +1706,31 @@ socket.on('chat-announcement', (payload) => {
   if (chatDismissTimeout) clearTimeout(chatDismissTimeout);
 
   const isBotAlert = Boolean(payload.isBotAlert || payload.source === 'kickbot');
-  const isHighlightedKick = Boolean(payload.isHighlighted && (payload.source === 'kick' || isBotAlert));
+  const isHighlightedMsg = Boolean(payload.isHighlighted && (payload.source === 'kick' || payload.source === 'youtube' || isBotAlert));
+  const resolvedPlatform = (payload.platform === 'youtube' || payload.source === 'youtube')
+    ? 'youtube'
+    : ((payload.platform === 'kick' || payload.source === 'kick' || payload.source === 'kickbot') ? 'kick' : '');
+
   streamBottomChat.classList.remove('is-mod-special');
-  if (chatHudIcon) chatHudIcon.textContent = payload.customIcon || (isHighlightedKick ? '⭐' : '📢');
-  if (chatHudTitle) chatHudTitle.textContent = payload.customTitle || (isHighlightedKick ? 'MENSAJE DESTACADO' : 'ANUNCIO DESTACADO');
-  if (chatAvatarIcon) chatAvatarIcon.textContent = payload.customIcon || (isHighlightedKick ? '⭐' : '💬');
+  streamBottomChat.classList.toggle('is-platform-youtube', resolvedPlatform === 'youtube');
+  streamBottomChat.classList.toggle('is-platform-kick', resolvedPlatform === 'kick');
+
+  if (chatHudPlatformBadge) {
+    if (resolvedPlatform === 'youtube') {
+      chatHudPlatformBadge.className = 'chat-hud-platform-badge is-youtube';
+      chatHudPlatformBadge.innerHTML = '<img src="/assets/logo-youtube.svg" class="chat-platform-logo-yt" alt="YouTube"><span>YOUTUBE</span>';
+    } else if (resolvedPlatform === 'kick') {
+      chatHudPlatformBadge.className = 'chat-hud-platform-badge is-kick';
+      chatHudPlatformBadge.innerHTML = '<img src="/assets/logo-kick.png" class="chat-platform-logo-kick" alt="Kick">';
+    } else {
+      chatHudPlatformBadge.className = 'chat-hud-platform-badge is-hidden';
+      chatHudPlatformBadge.innerHTML = '';
+    }
+  }
+
+  if (chatHudIcon) chatHudIcon.textContent = payload.customIcon || (isHighlightedMsg ? '⭐' : '📢');
+  if (chatHudTitle) chatHudTitle.textContent = payload.customTitle || (isHighlightedMsg ? 'MENSAJE DESTACADO' : 'ANUNCIO DESTACADO');
+  if (chatAvatarIcon) chatAvatarIcon.textContent = payload.customIcon || (isHighlightedMsg ? '⭐' : '💬');
 
   if (chatHudUsername) chatHudUsername.textContent = payload.user || '@espectador';
   if (chatHudMessage) chatHudMessage.textContent = payload.text || '';
@@ -1722,12 +1743,12 @@ socket.on('chat-announcement', (payload) => {
   // Mostrar recuadro inferior (visible sobre el mosaico de multicam y cámaras)
   streamBottomChat.classList.add('is-active');
 
-  // Si TTS está habilitado, emitir timbre y pronunciar en vivo
+  // Si TTS está habilitado, emitir timbre y pronunciar en vivo (misma locución para Kick y YouTube)
   if (payload.tts !== false && currentChatOverlayState.ttsEnabled !== false) {
     playTTS(payload.text, payload.user, {
       rawPhrase: payload.rawTtsPhrase || '',
       chime: true,
-      isHighlighted: isHighlightedKick,
+      isHighlighted: isHighlightedMsg,
       interrupt: Boolean(payload.isTest),
       ttsStyle: payload.ttsStyle,
       ttsRate: payload.ttsRate,
@@ -1747,6 +1768,8 @@ socket.on('stop-chat-tts', () => {
   if (streamBottomChat) {
     streamBottomChat.classList.remove('is-active');
     streamBottomChat.classList.remove('is-mod-special');
+    streamBottomChat.classList.remove('is-platform-youtube');
+    streamBottomChat.classList.remove('is-platform-kick');
   }
   stopAllOverlayTts();
 });
@@ -1757,6 +1780,11 @@ socket.on('mod-tts-announcement', (payload) => {
 
   if (chatDismissTimeout) clearTimeout(chatDismissTimeout);
 
+  streamBottomChat.classList.remove('is-platform-youtube', 'is-platform-kick');
+  if (chatHudPlatformBadge) {
+    chatHudPlatformBadge.className = 'chat-hud-platform-badge is-hidden';
+    chatHudPlatformBadge.innerHTML = '';
+  }
   streamBottomChat.classList.add('is-mod-special');
   if (chatHudIcon) chatHudIcon.textContent = '🛡️';
   if (chatHudTitle) chatHudTitle.textContent = 'COMUNICADO DE MODERACIÓN';
