@@ -302,7 +302,7 @@ if (compression) {
   app.use(compression({
     threshold: 1024,
     filter: (req, res) => {
-      if (req.path.startsWith('/uploads/') && /\.(mp3|m4a|ogg|webm|png|jpg|jpeg|webp)$/i.test(req.path)) {
+      if (req.path.startsWith('/uploads/') && /\.(mp3|m4a|ogg|webm|mp4|mov|m4v|ogv|png|jpg|jpeg|webp|gif)$/i.test(req.path)) {
         return false; // Ya están comprimidos de origen
       }
       return compression.filter(req, res);
@@ -3419,6 +3419,58 @@ app.post('/api/upload', requireAuth, async (req, res) => {
   } catch (err) {
     console.error('Error al subir imagen:', err);
     res.status(500).json({ error: 'No se pudo guardar la imagen' });
+  }
+});
+
+// Endpoint de subida binaria rápida para fotos PNG/imágenes y videos de peleadores (.mp4, .webm, .mov, .ogv)
+app.post('/api/upload-media', requireAuth, express.raw({ type: '*/*', limit: '150mb' }), async (req, res) => {
+  try {
+    const rawBuffer = req.body;
+    if (!Buffer.isBuffer(rawBuffer) || rawBuffer.length === 0) {
+      return res.status(400).json({ error: 'Archivo vacío o formato no válido' });
+    }
+
+    const rawFilename = req.headers['x-filename'] ? decodeURIComponent(String(req.headers['x-filename'])) : 'media.png';
+    const mimeType = String(req.headers['x-mime-type'] || req.headers['content-type'] || 'application/octet-stream').split(';')[0].trim().toLowerCase();
+
+    const allowedExtByMime = {
+      'video/mp4': '.mp4',
+      'video/webm': '.webm',
+      'video/quicktime': '.mov',
+      'video/ogg': '.ogv',
+      'video/x-m4v': '.m4v',
+      'image/png': '.png',
+      'image/jpeg': '.jpg',
+      'image/jpg': '.jpg',
+      'image/webp': '.webp',
+      'image/gif': '.gif',
+      'image/svg+xml': '.svg'
+    };
+
+    let ext = path.extname(rawFilename).toLowerCase();
+    if (!ext || ext.length > 7 || !/^\.[a-z0-9]+$/.test(ext)) {
+      ext = allowedExtByMime[mimeType] || (mimeType.startsWith('video/') ? '.mp4' : '.png');
+    }
+
+    const isVideo = mimeType.startsWith('video/') || /\.(mp4|webm|mov|m4v|ogv)$/i.test(ext);
+    const prefix = isVideo ? 'boxer-vid' : 'boxer';
+    const cleanName = `${prefix}-${Date.now()}-${Math.random().toString(36).substring(2, 7)}${ext}`;
+
+    fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+    const filePath = path.join(UPLOADS_DIR, cleanName);
+    fs.writeFileSync(filePath, rawBuffer);
+
+    await saveUploadedFileToDb(cleanName, mimeType, rawBuffer.toString('base64'));
+
+    res.json({
+      success: true,
+      url: `/uploads/${cleanName}`,
+      mimeType,
+      isVideo
+    });
+  } catch (err) {
+    console.error('Error al subir archivo multimedia:', err);
+    res.status(500).json({ error: 'No se pudo guardar el archivo multimedia' });
   }
 });
 

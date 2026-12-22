@@ -3665,26 +3665,27 @@
               </div>
             </div>
 
-            <!-- Imagen PNG Peleador 1 -->
+            <!-- Imagen PNG o Video Loop Peleador 1 -->
             <div class="space-y-2 pt-1 border-t border-cyber-border/40">
               <label class="text-[11px] font-semibold text-gray-300 uppercase font-chakra flex items-center justify-between">
                 <span class="flex items-center gap-1.5">
-                  <i data-lucide="image" class="w-3.5 h-3.5 text-red-400"></i> Foto PNG del Peleador
+                  <i data-lucide="film" class="w-3.5 h-3.5 text-red-400"></i> Foto PNG o Video del Peleador
                 </span>
-                <span class="text-[10px] text-gray-400 font-mono">PNG transparente</span>
+                <span class="text-[10px] text-gray-400 font-mono">PNG / MP4 / WEBM (loop)</span>
               </label>
               
               <div class="flex items-center gap-3">
                 <div class="w-16 h-20 bg-black/60 border border-cyber-border rounded-lg flex items-center justify-center overflow-hidden shrink-0">
                   <img id="fight-f1-preview-img" src="/assets/boxer-placeholder.svg" class="w-full h-full object-contain" alt="Preview">
+                  <video id="fight-f1-preview-video" class="w-full h-full object-contain hidden" autoplay loop muted playsinline></video>
                 </div>
                 <div class="flex-1 space-y-1.5">
                   <label class="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 bg-cyber-card border border-cyber-border hover:border-red-400 rounded-lg text-xs font-chakra font-bold text-gray-200 hover:text-white cursor-pointer transition-colors">
                     <i data-lucide="upload" class="w-3.5 h-3.5 text-red-400"></i>
-                    <span>Subir archivo PNG</span>
-                    <input type="file" id="fight-f1-file" accept="image/*" class="hidden">
+                    <span>Subir PNG o Video</span>
+                    <input type="file" id="fight-f1-file" accept="image/*,video/mp4,video/webm,video/quicktime,video/ogg,video/*" class="hidden">
                   </label>
-                  <input type="text" id="fight-f1-photo-url" placeholder="O pega URL de imagen..." class="w-full bg-cyber-card border border-cyber-border rounded-lg px-2.5 py-1 text-xs text-gray-300 focus:outline-none focus:border-red-400 font-mono">
+                  <input type="text" id="fight-f1-photo-url" placeholder="O pega URL de imagen o video (.mp4 / .webm)..." class="w-full bg-cyber-card border border-cyber-border rounded-lg px-2.5 py-1 text-xs text-gray-300 focus:outline-none focus:border-red-400 font-mono">
                 </div>
               </div>
             </div>
@@ -3748,26 +3749,27 @@
               </div>
             </div>
 
-            <!-- Imagen PNG Peleador 2 -->
+            <!-- Imagen PNG o Video Loop Peleador 2 -->
             <div class="space-y-2 pt-1 border-t border-cyber-border/40">
               <label class="text-[11px] font-semibold text-gray-300 uppercase font-chakra flex items-center justify-between">
                 <span class="flex items-center gap-1.5">
-                  <i data-lucide="image" class="w-3.5 h-3.5 text-blue-400"></i> Foto PNG del Peleador
+                  <i data-lucide="film" class="w-3.5 h-3.5 text-blue-400"></i> Foto PNG o Video del Peleador
                 </span>
-                <span class="text-[10px] text-gray-400 font-mono">PNG transparente</span>
+                <span class="text-[10px] text-gray-400 font-mono">PNG / MP4 / WEBM (loop)</span>
               </label>
               
               <div class="flex items-center gap-3">
                 <div class="w-16 h-20 bg-black/60 border border-cyber-border rounded-lg flex items-center justify-center overflow-hidden shrink-0">
                   <img id="fight-f2-preview-img" src="/assets/boxer-placeholder.svg" class="w-full h-full object-contain" alt="Preview">
+                  <video id="fight-f2-preview-video" class="w-full h-full object-contain hidden" autoplay loop muted playsinline></video>
                 </div>
                 <div class="flex-1 space-y-1.5">
                   <label class="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 bg-cyber-card border border-cyber-border hover:border-blue-400 rounded-lg text-xs font-chakra font-bold text-gray-200 hover:text-white cursor-pointer transition-colors">
                     <i data-lucide="upload" class="w-3.5 h-3.5 text-blue-400"></i>
-                    <span>Subir archivo PNG</span>
-                    <input type="file" id="fight-f2-file" accept="image/*" class="hidden">
+                    <span>Subir PNG o Video</span>
+                    <input type="file" id="fight-f2-file" accept="image/*,video/mp4,video/webm,video/quicktime,video/ogg,video/*" class="hidden">
                   </label>
-                  <input type="text" id="fight-f2-photo-url" placeholder="O pega URL de imagen..." class="w-full bg-cyber-card border border-cyber-border rounded-lg px-2.5 py-1 text-xs text-gray-300 focus:outline-none focus:border-blue-400 font-mono">
+                  <input type="text" id="fight-f2-photo-url" placeholder="O pega URL de imagen o video (.mp4 / .webm)..." class="w-full bg-cyber-card border border-cyber-border rounded-lg px-2.5 py-1 text-xs text-gray-300 focus:outline-none focus:border-blue-400 font-mono">
                 </div>
               </div>
             </div>

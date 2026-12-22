@@ -175,6 +175,7 @@ const fightF1Losses = document.getElementById('fight-f1-losses');
 const fightF1Weight = document.getElementById('fight-f1-weight');
 const fightF1Height = document.getElementById('fight-f1-height');
 const fightF1PreviewImg = document.getElementById('fight-f1-preview-img');
+const fightF1PreviewVideo = document.getElementById('fight-f1-preview-video');
 const fightF1File = document.getElementById('fight-f1-file');
 const fightF1PhotoUrl = document.getElementById('fight-f1-photo-url');
 
@@ -188,6 +189,7 @@ const fightF2Losses = document.getElementById('fight-f2-losses');
 const fightF2Weight = document.getElementById('fight-f2-weight');
 const fightF2Height = document.getElementById('fight-f2-height');
 const fightF2PreviewImg = document.getElementById('fight-f2-preview-img');
+const fightF2PreviewVideo = document.getElementById('fight-f2-preview-video');
 const fightF2File = document.getElementById('fight-f2-file');
 const fightF2PhotoUrl = document.getElementById('fight-f2-photo-url');
 
@@ -1027,6 +1029,43 @@ function renderFightsSelect() {
   });
 }
 
+function isFighterVideoUrl(rawUrl) {
+  const s = String(rawUrl || '').trim().toLowerCase();
+  if (!s) return false;
+  if (s.startsWith('data:video/')) return true;
+  const clean = s.split('#')[0].split('?')[0];
+  return /\.(mp4|webm|mov|m4v|ogv)$/.test(clean);
+}
+
+function updateFighterModalPreview(imgEl, videoEl, rawUrl, forceVideo = false) {
+  const url = String(rawUrl || '').trim();
+  const isVid = forceVideo || isFighterVideoUrl(url);
+  if (isVid && videoEl) {
+    if (imgEl) imgEl.classList.add('hidden');
+    videoEl.classList.remove('hidden');
+    if (videoEl.getAttribute('data-src') !== url) {
+      videoEl.setAttribute('data-src', url);
+      videoEl.src = url;
+      videoEl.load();
+    }
+    videoEl.loop = true;
+    videoEl.muted = true;
+    videoEl.playsInline = true;
+    videoEl.play().catch(() => {});
+  } else {
+    if (videoEl) {
+      try { videoEl.pause(); } catch (e) {}
+      videoEl.classList.add('hidden');
+      videoEl.removeAttribute('src');
+      videoEl.removeAttribute('data-src');
+    }
+    if (imgEl) {
+      imgEl.classList.remove('hidden');
+      imgEl.src = url || '/assets/boxer-placeholder.svg';
+    }
+  }
+}
+
 function renderFightPreview() {
   if (!fightPreviewStrip) return;
   const currentFight = fightsList.find(f => f.id === selectedFightId) || fightsList[0];
@@ -1042,13 +1081,19 @@ function renderFightPreview() {
 
   const f1 = currentFight.fighter1 || {};
   const f2 = currentFight.fighter2 || {};
+  const f1MediaHtml = isFighterVideoUrl(f1.photo)
+    ? `<video src="${f1.photo}" class="w-full h-full object-contain" autoplay loop muted playsinline></video>`
+    : `<img src="${f1.photo || '/assets/boxer-placeholder.svg'}" class="w-full h-full object-contain" alt="${f1.name || ''}">`;
+  const f2MediaHtml = isFighterVideoUrl(f2.photo)
+    ? `<video src="${f2.photo}" class="w-full h-full object-contain" autoplay loop muted playsinline></video>`
+    : `<img src="${f2.photo || '/assets/boxer-placeholder.svg'}" class="w-full h-full object-contain" alt="${f2.name || ''}">`;
 
   fightPreviewStrip.innerHTML = `
     <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-center w-full">
       <!-- Ficha Peleador 1 -->
       <div class="md:col-span-5 bg-black/60 border border-red-500/40 rounded-xl p-3 flex items-center gap-3">
         <div class="w-16 h-20 bg-black/80 rounded-lg border border-red-500/40 overflow-hidden flex items-center justify-center shrink-0">
-          <img src="${f1.photo || '/assets/boxer-placeholder.svg'}" class="w-full h-full object-contain" alt="${f1.name || ''}">
+          ${f1MediaHtml}
         </div>
         <div class="flex-1 min-w-0">
           <div class="text-[10px] font-chakra font-bold text-red-400 uppercase tracking-wider">
@@ -1102,7 +1147,7 @@ function renderFightPreview() {
           </div>
         </div>
         <div class="w-16 h-20 bg-black/80 rounded-lg border border-blue-500/40 overflow-hidden flex items-center justify-center shrink-0">
-          <img src="${f2.photo || '/assets/boxer-placeholder.svg'}" class="w-full h-full object-contain" alt="${f2.name || ''}">
+          ${f2MediaHtml}
         </div>
       </div>
     </div>
@@ -1140,55 +1185,63 @@ if (btnHideVs) {
   });
 }
 
-// Función para subir archivos PNG de peleadores a /api/upload
-function setupFighterImageUpload(inputEl, previewEl, urlInputEl) {
+// Función para subir archivos PNG/imágenes o videos (.mp4, .webm, .mov, .ogv) de peleadores a /api/upload-media
+function setupFighterImageUpload(inputEl, previewImgEl, previewVideoEl, urlInputEl) {
   if (!inputEl) return;
   inputEl.addEventListener('change', async (e) => {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = async (evt) => {
-      const dataUrl = evt.target.result;
-      if (previewEl) previewEl.src = dataUrl;
+    const isVideo = (file.type && file.type.startsWith('video/')) || isFighterVideoUrl(file.name);
+    const objectUrl = URL.createObjectURL(file);
+    updateFighterModalPreview(previewImgEl, previewVideoEl, objectUrl, isVideo);
 
-      // Subir al servidor express para persistir como archivo local en /uploads/
-      try {
-        const res = await fetch('/api/upload', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ dataUrl, filename: file.name })
-        });
-        const result = await res.json();
-        if (result && result.url) {
-          if (urlInputEl) urlInputEl.value = result.url;
-          if (previewEl) previewEl.src = result.url;
-          showToast('✅ Foto PNG del peleador subida con éxito');
-        } else {
-          // Fallback a dataUrl en caso de error
-          if (urlInputEl) urlInputEl.value = dataUrl;
-        }
-      } catch (err) {
-        console.warn('Error subiendo imagen al endpoint, usando dataURL local:', err);
-        if (urlInputEl) urlInputEl.value = dataUrl;
+    if (isVideo) {
+      showToast('⏳ Subiendo video del peleador...', 'info');
+    }
+
+    try {
+      const res = await fetch('/api/upload-media', {
+        method: 'POST',
+        headers: {
+          'Content-Type': file.type || 'application/octet-stream',
+          'X-Filename': encodeURIComponent(file.name),
+          'X-Mime-Type': file.type || 'application/octet-stream'
+        },
+        body: file
+      });
+      const result = await res.json();
+      if (res.ok && result && result.url) {
+        if (urlInputEl) urlInputEl.value = result.url;
+        updateFighterModalPreview(previewImgEl, previewVideoEl, result.url, Boolean(result.isVideo || isVideo));
+        showToast(isVideo
+          ? '✅ Video del peleador subido (se reproducirá en loop en la pelea)'
+          : '✅ Foto PNG del peleador subida con éxito');
+      } else {
+        showToast(`⚠️ ${(result && result.error) || 'No se pudo subir el archivo'}`, 'error');
       }
-    };
-    reader.readAsDataURL(file);
+    } catch (err) {
+      console.warn('Error subiendo archivo del peleador:', err);
+      showToast('⚠️ Error de conexión al subir el archivo', 'error');
+    } finally {
+      try { URL.revokeObjectURL(objectUrl); } catch (e) {}
+      inputEl.value = '';
+    }
   });
 }
 
-setupFighterImageUpload(fightF1File, fightF1PreviewImg, fightF1PhotoUrl);
-setupFighterImageUpload(fightF2File, fightF2PreviewImg, fightF2PhotoUrl);
+setupFighterImageUpload(fightF1File, fightF1PreviewImg, fightF1PreviewVideo, fightF1PhotoUrl);
+setupFighterImageUpload(fightF2File, fightF2PreviewImg, fightF2PreviewVideo, fightF2PhotoUrl);
 
 if (fightF1PhotoUrl) {
   fightF1PhotoUrl.addEventListener('input', (e) => {
-    if (fightF1PreviewImg) fightF1PreviewImg.src = e.target.value.trim() || '/assets/boxer-placeholder.svg';
+    updateFighterModalPreview(fightF1PreviewImg, fightF1PreviewVideo, e.target.value);
   });
 }
 
 if (fightF2PhotoUrl) {
   fightF2PhotoUrl.addEventListener('input', (e) => {
-    if (fightF2PreviewImg) fightF2PreviewImg.src = e.target.value.trim() || '/assets/boxer-placeholder.svg';
+    updateFighterModalPreview(fightF2PreviewImg, fightF2PreviewVideo, e.target.value);
   });
 }
 
@@ -1216,7 +1269,7 @@ function openFightModal(fightId = null) {
     fightF1Weight.value = f1.weight || '';
     fightF1Height.value = f1.height || '';
     fightF1PhotoUrl.value = f1.photo || '';
-    fightF1PreviewImg.src = f1.photo || '/assets/boxer-placeholder.svg';
+    updateFighterModalPreview(fightF1PreviewImg, fightF1PreviewVideo, f1.photo || '');
 
     // Fighter 2
     const f2 = target.fighter2 || {};
@@ -1229,7 +1282,7 @@ function openFightModal(fightId = null) {
     fightF2Weight.value = f2.weight || '';
     fightF2Height.value = f2.height || '';
     fightF2PhotoUrl.value = f2.photo || '';
-    fightF2PreviewImg.src = f2.photo || '/assets/boxer-placeholder.svg';
+    updateFighterModalPreview(fightF2PreviewImg, fightF2PreviewVideo, f2.photo || '');
   } else {
     if (fightModalTitle) fightModalTitle.textContent = 'CONFIGURAR NUEVO COMBATE • LA VELADA DEL CAOS';
     fightFormId.value = '';
@@ -1246,7 +1299,7 @@ function openFightModal(fightId = null) {
     fightF1Weight.value = '';
     fightF1Height.value = '';
     fightF1PhotoUrl.value = '';
-    fightF1PreviewImg.src = '/assets/boxer-placeholder.svg';
+    updateFighterModalPreview(fightF1PreviewImg, fightF1PreviewVideo, '');
 
     fightF2Name.value = '';
     fightF2Nick.value = '';
@@ -1257,7 +1310,7 @@ function openFightModal(fightId = null) {
     fightF2Weight.value = '';
     fightF2Height.value = '';
     fightF2PhotoUrl.value = '';
-    fightF2PreviewImg.src = '/assets/boxer-placeholder.svg';
+    updateFighterModalPreview(fightF2PreviewImg, fightF2PreviewVideo, '');
   }
 
   fightModal.classList.remove('hidden');
@@ -1266,6 +1319,8 @@ function openFightModal(fightId = null) {
 
 function closeFightModal() {
   if (!fightModal) return;
+  if (fightF1PreviewVideo) { try { fightF1PreviewVideo.pause(); } catch (e) {} }
+  if (fightF2PreviewVideo) { try { fightF2PreviewVideo.pause(); } catch (e) {} }
   fightModal.classList.remove('flex');
   fightModal.classList.add('hidden');
 }

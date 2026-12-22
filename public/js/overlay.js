@@ -66,6 +66,7 @@ const vsFightSubtitle = document.getElementById('vs-fight-subtitle');
 const vsF1CornerTag = document.getElementById('vs-f1-corner-tag');
 const vsF1CornerText = document.getElementById('vs-f1-corner-text');
 const vsF1Photo = document.getElementById('vs-f1-photo');
+const vsF1Video = document.getElementById('vs-f1-video');
 const vsF1Nick = document.getElementById('vs-f1-nick');
 const vsF1Name = document.getElementById('vs-f1-name');
 const vsF1Wins = document.getElementById('vs-f1-wins');
@@ -77,6 +78,7 @@ const vsF1Height = document.getElementById('vs-f1-height');
 const vsF2CornerTag = document.getElementById('vs-f2-corner-tag');
 const vsF2CornerText = document.getElementById('vs-f2-corner-text');
 const vsF2Photo = document.getElementById('vs-f2-photo');
+const vsF2Video = document.getElementById('vs-f2-video');
 const vsF2Nick = document.getElementById('vs-f2-nick');
 const vsF2Name = document.getElementById('vs-f2-name');
 const vsF2Wins = document.getElementById('vs-f2-wins');
@@ -104,6 +106,43 @@ function renderCornerTag(elTag, elText, corner) {
   }
 }
 
+function isFighterVideoUrl(rawUrl) {
+  const s = String(rawUrl || '').trim().toLowerCase();
+  if (!s) return false;
+  if (s.startsWith('data:video/')) return true;
+  const clean = s.split('#')[0].split('?')[0];
+  return /\.(mp4|webm|mov|m4v|ogv)$/.test(clean);
+}
+
+function setVsFighterMedia(imgEl, videoEl, rawUrl) {
+  const url = String(rawUrl || '').trim();
+  if (isFighterVideoUrl(url) && videoEl) {
+    if (imgEl) imgEl.classList.add('is-hidden');
+    videoEl.classList.remove('is-hidden');
+    if (videoEl.getAttribute('data-src') !== url) {
+      videoEl.setAttribute('data-src', url);
+      videoEl.src = url;
+      videoEl.load();
+    }
+    videoEl.loop = true;
+    videoEl.muted = true;
+    videoEl.playsInline = true;
+    try { videoEl.currentTime = 0; } catch (e) {}
+    videoEl.play().catch(() => {});
+  } else {
+    if (videoEl) {
+      try { videoEl.pause(); } catch (e) {}
+      videoEl.classList.add('is-hidden');
+      videoEl.removeAttribute('src');
+      videoEl.removeAttribute('data-src');
+    }
+    if (imgEl) {
+      imgEl.classList.remove('is-hidden');
+      imgEl.src = url || '/assets/boxer-placeholder.svg';
+    }
+  }
+}
+
 function showVsOverlay(fight) {
   if (!vsOverlay || !fight) return;
 
@@ -122,7 +161,7 @@ function showVsOverlay(fight) {
   if (vsF1Nick) vsF1Nick.textContent = f1.nickname ? `“${f1.nickname.replace(/["“”]/g, '')}”` : '';
   if (vsF1Weight) vsF1Weight.textContent = f1.weight || '-- KG';
   if (vsF1Height) vsF1Height.textContent = f1.height || '-- M';
-  if (vsF1Photo) vsF1Photo.src = f1.photo || '/assets/boxer-placeholder.svg';
+  setVsFighterMedia(vsF1Photo, vsF1Video, f1.photo);
   if (vsF1Wins) vsF1Wins.textContent = f1.record?.wins ?? (f1.wins ?? 0);
   if (vsF1Draws) vsF1Draws.textContent = f1.record?.draws ?? (f1.draws ?? 0);
   if (vsF1Losses) vsF1Losses.textContent = f1.record?.losses ?? (f1.losses ?? 0);
@@ -134,7 +173,7 @@ function showVsOverlay(fight) {
   if (vsF2Nick) vsF2Nick.textContent = f2.nickname ? `“${f2.nickname.replace(/["“”]/g, '')}”` : '';
   if (vsF2Weight) vsF2Weight.textContent = f2.weight || '-- KG';
   if (vsF2Height) vsF2Height.textContent = f2.height || '-- M';
-  if (vsF2Photo) vsF2Photo.src = f2.photo || '/assets/boxer-placeholder.svg';
+  setVsFighterMedia(vsF2Photo, vsF2Video, f2.photo);
   if (vsF2Wins) vsF2Wins.textContent = f2.record?.wins ?? (f2.wins ?? 0);
   if (vsF2Draws) vsF2Draws.textContent = f2.record?.draws ?? (f2.draws ?? 0);
   if (vsF2Losses) vsF2Losses.textContent = f2.record?.losses ?? (f2.losses ?? 0);
@@ -166,6 +205,8 @@ function hideVsOverlay() {
 
   vsHideTimeout = setTimeout(() => {
     vsOverlay.classList.remove('is-exiting');
+    if (vsF1Video) { try { vsF1Video.pause(); } catch (e) {} }
+    if (vsF2Video) { try { vsF2Video.pause(); } catch (e) {} }
     vsHideTimeout = null;
   }, 480);
 }
