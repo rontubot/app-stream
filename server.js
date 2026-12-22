@@ -3460,13 +3460,18 @@ app.post('/api/upload-media', requireAuth, express.raw({ type: '*/*', limit: '15
     const filePath = path.join(UPLOADS_DIR, cleanName);
     fs.writeFileSync(filePath, rawBuffer);
 
-    await saveUploadedFileToDb(cleanName, mimeType, rawBuffer.toString('base64'));
-
+    // Responder de inmediato (el archivo ya está disponible en disco) y respaldar en Redis/PostgreSQL en segundo plano
     res.json({
       success: true,
       url: `/uploads/${cleanName}`,
       mimeType,
       isVideo
+    });
+
+    setImmediate(() => {
+      saveUploadedFileToDb(cleanName, mimeType, rawBuffer.toString('base64')).catch((dbErr) => {
+        console.error('Error respaldando archivo multimedia en BD:', dbErr.message);
+      });
     });
   } catch (err) {
     console.error('Error al subir archivo multimedia:', err);

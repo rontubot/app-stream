@@ -1185,9 +1185,62 @@ if (btnHideVs) {
   });
 }
 
+// Rastreador de subidas activas en el modal de peleas para evitar guardar antes de que termine el upload del video
+const pendingFighterUploads = new Set();
+
+function refreshFightModalUploadButtons() {
+  const isUploading = pendingFighterUploads.size > 0;
+  if (btnSaveFight) {
+    btnSaveFight.disabled = isUploading;
+    btnSaveFight.classList.toggle('opacity-60', isUploading);
+    btnSaveFight.classList.toggle('cursor-wait', isUploading);
+  }
+  if (btnSaveAndLaunchFight) {
+    btnSaveAndLaunchFight.disabled = isUploading;
+    btnSaveAndLaunchFight.classList.toggle('opacity-60', isUploading);
+    btnSaveAndLaunchFight.classList.toggle('cursor-wait', isUploading);
+  }
+}
+
+function uploadFighterMediaWithProgress(file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/upload-media', true);
+    xhr.withCredentials = true;
+    xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+    xhr.setRequestHeader('X-Filename', encodeURIComponent(file.name || 'fighter.mp4'));
+    xhr.setRequestHeader('X-Mime-Type', file.type || 'application/octet-stream');
+
+    xhr.upload.onprogress = (evt) => {
+      if (evt.lengthComputable && typeof onProgress === 'function') {
+        const pct = Math.min(99, Math.round((evt.loaded / evt.total) * 100));
+        onProgress(pct);
+      }
+    };
+
+    xhr.onload = () => {
+      let data = {};
+      try { data = JSON.parse(xhr.responseText || '{}'); } catch (e) {}
+      if (xhr.status >= 200 && xhr.status < 300 && data && data.url) {
+        resolve(data);
+      } else {
+        reject(new Error((data && data.error) || `Error HTTP ${xhr.status}`));
+      }
+    };
+
+    xhr.onerror = () => reject(new Error('Error de red al subir el archivo'));
+    xhr.ontimeout = () => reject(new Error('Tiempo de espera agotado al subir el archivo'));
+    xhr.send(file);
+  });
+}
+
 // Función para subir archivos PNG/imágenes o videos (.mp4, .webm, .mov, .ogv) de peleadores a /api/upload-media
 function setupFighterImageUpload(inputEl, previewImgEl, previewVideoEl, urlInputEl) {
   if (!inputEl) return;
+  const labelEl = inputEl.closest('label');
+  const labelSpan = labelEl ? labelEl.querySelector('span') : null;
+  const defaultLabelText = labelSpan ? labelSpan.textContent : 'Subir PNG o Video';
+
   inputEl.addEventListener('change', async (e) => {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
@@ -1197,37 +1250,33 @@ function setupFighterImageUpload(inputEl, previewImgEl, previewVideoEl, urlInput
     const objectUrl = URL.createObjectURL(file);
     updateFighterModalPreview(previewImgEl, previewVideoEl, objectUrl, isVideo);
 
+    const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
     if (isVideo) {
-      showToast('⏳ Subiendo video del peleador...', 'info');
+      showToast(`⏳ Subiendo video (${sizeMb} MB)... esperá a que llegue al 100% antes de guardar`, 'info');
     }
 
+    const uploadPromise = uploadFighterMediaWithProgress(file, (pct) => {
+      if (labelSpan) labelSpan.textContent = isVideo ? `Subiendo video... ${pct}%` : `Subiendo... ${pct}%`;
+    });
+
+    pendingFighterUploads.add(uploadPromise);
+    refreshFightModalUploadButtons();
+
     try {
-      const res = await fetch('/api/upload-media', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': file.type || 'application/octet-stream',
-          'X-Filename': encodeURIComponent(file.name),
-          'X-Mime-Type': file.type || 'application/octet-stream'
-        },
-        body: file
-      });
-      const result = await res.json().catch(() => ({}));
-      if (res.ok && result && result.url) {
-        if (urlInputEl) urlInputEl.value = result.url;
-        updateFighterModalPreview(previewImgEl, previewVideoEl, result.url, Boolean(result.isVideo || isVideo));
-        showToast(isVideo
-          ? '✅ Video del peleador subido (se reproducirá en loop en la pelea)'
-          : '✅ Foto PNG del peleador subida con éxito');
-      } else {
-        updateFighterModalPreview(previewImgEl, previewVideoEl, prevUrl);
-        showToast(`⚠️ ${(result && result.error) || `No se pudo subir el archivo (HTTP ${res.status})`}`, 'error');
-      }
+      const result = await uploadPromise;
+      if (urlInputEl) urlInputEl.value = result.url;
+      updateFighterModalPreview(previewImgEl, previewVideoEl, result.url, Boolean(result.isVideo || isVideo));
+      showToast(isVideo
+        ? '✅ Video subido al 100%. Ya podés guardar o lanzar la pelea'
+        : '✅ Foto PNG del peleador subida con éxito');
     } catch (err) {
       console.warn('Error subiendo archivo del peleador:', err);
       updateFighterModalPreview(previewImgEl, previewVideoEl, prevUrl);
-      showToast('⚠️ Error de conexión al subir el archivo', 'error');
+      showToast(`⚠️ ${err.message || 'No se pudo subir el archivo'}`, 'error');
     } finally {
+      pendingFighterUploads.delete(uploadPromise);
+      refreshFightModalUploadButtons();
+      if (labelSpan) labelSpan.textContent = defaultLabelText;
       try { URL.revokeObjectURL(objectUrl); } catch (e) {}
       inputEl.value = '';
     }
@@ -1381,8 +1430,12 @@ function collectFightFormData() {
 }
 
 if (fightForm) {
-  fightForm.addEventListener('submit', (e) => {
+  fightForm.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (pendingFighterUploads.size > 0) {
+      showToast('⏳ Esperando a que termine de subir el video...', 'info');
+      await Promise.allSettled(Array.from(pendingFighterUploads));
+    }
     const fightData = collectFightFormData();
 
     socket.emit('save-fight', fightData, (res) => {
@@ -1396,10 +1449,14 @@ if (fightForm) {
 }
 
 if (btnSaveAndLaunchFight) {
-  btnSaveAndLaunchFight.addEventListener('click', () => {
+  btnSaveAndLaunchFight.addEventListener('click', async () => {
     if (!fightForm.checkValidity()) {
       fightForm.reportValidity();
       return;
+    }
+    if (pendingFighterUploads.size > 0) {
+      showToast('⏳ Esperando a que termine de subir el video...', 'info');
+      await Promise.allSettled(Array.from(pendingFighterUploads));
     }
     const fightData = collectFightFormData();
 
