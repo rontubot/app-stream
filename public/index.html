@@ -3705,9 +3705,9 @@
               </label>
               
               <div class="flex items-center gap-3">
-                <div class="w-16 h-20 bg-black/60 border border-cyber-border rounded-lg flex items-center justify-center overflow-hidden shrink-0">
+                <div class="w-16 h-20 bg-black/60 border border-cyber-border rounded-lg flex items-center justify-center overflow-hidden shrink-0" title="Pasá el mouse para previsualizar el video">
                   <img id="fight-f1-preview-img" src="/assets/boxer-placeholder.svg" class="w-full h-full object-contain" alt="Preview">
-                  <video id="fight-f1-preview-video" class="w-full h-full object-contain hidden" autoplay loop muted playsinline></video>
+                  <video id="fight-f1-preview-video" class="w-full h-full object-contain hidden" preload="metadata" loop muted playsinline></video>
                 </div>
                 <div class="flex-1 space-y-1.5">
                   <label class="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 bg-cyber-card border border-cyber-border hover:border-red-400 rounded-lg text-xs font-chakra font-bold text-gray-200 hover:text-white cursor-pointer transition-colors">
@@ -3789,9 +3789,9 @@
               </label>
               
               <div class="flex items-center gap-3">
-                <div class="w-16 h-20 bg-black/60 border border-cyber-border rounded-lg flex items-center justify-center overflow-hidden shrink-0">
+                <div class="w-16 h-20 bg-black/60 border border-cyber-border rounded-lg flex items-center justify-center overflow-hidden shrink-0" title="Pasá el mouse para previsualizar el video">
                   <img id="fight-f2-preview-img" src="/assets/boxer-placeholder.svg" class="w-full h-full object-contain" alt="Preview">
-                  <video id="fight-f2-preview-video" class="w-full h-full object-contain hidden" autoplay loop muted playsinline></video>
+                  <video id="fight-f2-preview-video" class="w-full h-full object-contain hidden" preload="metadata" loop muted playsinline></video>
                 </div>
                 <div class="flex-1 space-y-1.5">
                   <label class="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 bg-cyber-card border border-cyber-border hover:border-blue-400 rounded-lg text-xs font-chakra font-bold text-gray-200 hover:text-white cursor-pointer transition-colors">
@@ -4092,6 +4092,6 @@
   <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none max-w-sm w-full px-4"></div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="/js/admin.js?v=20261222e"></script>
+  <script src="/js/admin.js?v=20261222f"></script>
 </body>
 </html>

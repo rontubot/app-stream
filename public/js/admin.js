@@ -1019,13 +1019,34 @@ function escapeFightHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
+function bindHoverVideoPreviews(rootEl) {
+  if (!rootEl) return;
+  rootEl.querySelectorAll('.hover-video-preview-box').forEach((box) => {
+    if (box.dataset.hoverBound) return;
+    box.dataset.hoverBound = '1';
+    const vid = box.querySelector('video');
+    if (!vid) return;
+    box.addEventListener('mouseenter', () => {
+      vid.loop = true;
+      vid.muted = true;
+      vid.play().catch(() => {});
+    });
+    box.addEventListener('mouseleave', () => {
+      try {
+        vid.pause();
+        vid.currentTime = 0;
+      } catch (e) {}
+    });
+  });
+}
+
 function renderFightMiniThumb(photoUrl, name) {
   const safeName = escapeFightHtml(name || '');
   if (isFighterVideoUrl(photoUrl)) {
     return `
-      <div class="relative w-12 h-14 bg-black/80 rounded-lg border border-cyber-border overflow-hidden flex items-center justify-center shrink-0">
-        <video src="${escapeFightHtml(photoUrl)}" class="w-full h-full object-cover" autoplay loop muted playsinline></video>
-        <span class="absolute bottom-0.5 right-0.5 px-1 rounded bg-black/80 text-[8px] font-mono font-bold text-cyber-green border border-cyber-green/40">VID</span>
+      <div class="hover-video-preview-box relative w-12 h-14 bg-black/80 rounded-lg border border-cyber-border hover:border-cyber-green/70 overflow-hidden flex items-center justify-center shrink-0" title="Pasá el mouse para ver el video">
+        <video src="${escapeFightHtml(photoUrl)}" class="w-full h-full object-cover" preload="metadata" loop muted playsinline></video>
+        <span class="absolute bottom-0.5 right-0.5 px-1 rounded bg-black/80 text-[8px] font-mono font-bold text-cyber-green border border-cyber-green/40 pointer-events-none">▶ VID</span>
       </div>
     `;
   }
@@ -1200,6 +1221,7 @@ function renderFightsDeck() {
     fightsDeckGrid.appendChild(card);
   });
 
+  bindHoverVideoPreviews(fightsDeckGrid);
   refreshIcons();
 }
 
@@ -1261,12 +1283,29 @@ function updateFighterModalPreview(imgEl, videoEl, rawUrl, forceVideo = false) {
     if (videoEl.getAttribute('data-src') !== url) {
       videoEl.setAttribute('data-src', url);
       videoEl.src = url;
+      videoEl.preload = 'metadata';
       videoEl.load();
     }
     videoEl.loop = true;
     videoEl.muted = true;
     videoEl.playsInline = true;
-    videoEl.play().catch(() => {});
+    try { videoEl.pause(); } catch (e) {}
+
+    const box = videoEl.parentElement;
+    if (box && !box.dataset.hoverModalBound) {
+      box.dataset.hoverModalBound = '1';
+      box.addEventListener('mouseenter', () => {
+        if (!videoEl.classList.contains('hidden') && videoEl.src) {
+          videoEl.play().catch(() => {});
+        }
+      });
+      box.addEventListener('mouseleave', () => {
+        try {
+          videoEl.pause();
+          videoEl.currentTime = 0;
+        } catch (e) {}
+      });
+    }
   } else {
     if (videoEl) {
       try { videoEl.pause(); } catch (e) {}
@@ -1296,18 +1335,20 @@ function renderFightPreview() {
 
   const f1 = currentFight.fighter1 || {};
   const f2 = currentFight.fighter2 || {};
-  const f1MediaHtml = isFighterVideoUrl(f1.photo)
-    ? `<video src="${f1.photo}" class="w-full h-full object-contain" autoplay loop muted playsinline></video>`
+  const f1IsVid = isFighterVideoUrl(f1.photo);
+  const f2IsVid = isFighterVideoUrl(f2.photo);
+  const f1MediaHtml = f1IsVid
+    ? `<video src="${f1.photo}" class="w-full h-full object-cover" preload="metadata" loop muted playsinline></video><span class="absolute bottom-0.5 right-0.5 px-1 rounded bg-black/80 text-[8px] font-mono font-bold text-cyber-green border border-cyber-green/40 pointer-events-none">▶ VID</span>`
     : `<img src="${f1.photo || '/assets/boxer-placeholder.svg'}" class="w-full h-full object-contain" alt="${f1.name || ''}">`;
-  const f2MediaHtml = isFighterVideoUrl(f2.photo)
-    ? `<video src="${f2.photo}" class="w-full h-full object-contain" autoplay loop muted playsinline></video>`
+  const f2MediaHtml = f2IsVid
+    ? `<video src="${f2.photo}" class="w-full h-full object-cover" preload="metadata" loop muted playsinline></video><span class="absolute bottom-0.5 right-0.5 px-1 rounded bg-black/80 text-[8px] font-mono font-bold text-cyber-green border border-cyber-green/40 pointer-events-none">▶ VID</span>`
     : `<img src="${f2.photo || '/assets/boxer-placeholder.svg'}" class="w-full h-full object-contain" alt="${f2.name || ''}">`;
 
   fightPreviewStrip.innerHTML = `
     <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-center w-full">
       <!-- Ficha Peleador 1 -->
       <div class="md:col-span-5 bg-black/60 border border-red-500/40 rounded-xl p-3 flex items-center gap-3">
-        <div class="w-16 h-20 bg-black/80 rounded-lg border border-red-500/40 overflow-hidden flex items-center justify-center shrink-0">
+        <div class="${f1IsVid ? 'hover-video-preview-box relative ' : ''}w-16 h-20 bg-black/80 rounded-lg border border-red-500/40 overflow-hidden flex items-center justify-center shrink-0" ${f1IsVid ? 'title="Pasá el mouse para previsualizar el video"' : ''}>
           ${f1MediaHtml}
         </div>
         <div class="flex-1 min-w-0">
@@ -1361,13 +1402,14 @@ function renderFightPreview() {
             <span class="px-1.5 py-0.5 rounded bg-red-500/20 text-red-400 border border-red-500/40 font-bold">${f2.record?.losses ?? 0}D</span>
           </div>
         </div>
-        <div class="w-16 h-20 bg-black/80 rounded-lg border border-blue-500/40 overflow-hidden flex items-center justify-center shrink-0">
+        <div class="${f2IsVid ? 'hover-video-preview-box relative ' : ''}w-16 h-20 bg-black/80 rounded-lg border border-blue-500/40 overflow-hidden flex items-center justify-center shrink-0" ${f2IsVid ? 'title="Pasá el mouse para previsualizar el video"' : ''}>
           ${f2MediaHtml}
         </div>
       </div>
     </div>
   `;
 
+  bindHoverVideoPreviews(fightPreviewStrip);
   refreshIcons();
 }
 
