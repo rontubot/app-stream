@@ -3929,5 +3929,366 @@ function renderHudSpectrumFrame(nowMs) {
 initHudSpectrumDomBars();
 requestAnimationFrame(renderHudSpectrumFrame);
 
+// ============================================================
+// HUD EN VIVO: LA VELADA DEL CAOS (1V1 CRONÓMETRO, MARCADOR Y RULETA)
+// ============================================================
+(function initVeladaCombatHud() {
+  const hud = document.getElementById('velada-combat-hud');
+  if (!hud) return;
+
+  const redScoreEl = document.getElementById('velada-obs-red-score');
+  const blueScoreEl = document.getElementById('velada-obs-blue-score');
+  const redNameEl = document.getElementById('velada-obs-red-name');
+  const blueNameEl = document.getElementById('velada-obs-blue-name');
+  const roundPillEl = document.getElementById('velada-obs-round-pill');
+  const timerEl = document.getElementById('velada-obs-timer');
+  const progressEl = document.getElementById('velada-obs-progress');
+  const topRulePillEl = document.getElementById('velada-obs-top-rule-pill');
+  const bannerEl = document.getElementById('velada-obs-banner');
+  const bannerTitleEl = document.getElementById('velada-obs-banner-title');
+  const bannerDescEl = document.getElementById('velada-obs-banner-desc');
+  const rouletteWrap = document.getElementById('velada-obs-roulette');
+  const wheelCanvas = document.getElementById('velada-wheel-canvas');
+  const wheelCtx = wheelCanvas ? wheelCanvas.getContext('2d') : null;
+  const ruleCard = document.getElementById('velada-obs-rule-card');
+  const ruleCountdownEl = document.getElementById('velada-obs-rule-countdown');
+  const ruleIconEl = document.getElementById('velada-obs-rule-icon');
+  const ruleNameEl = document.getElementById('velada-obs-rule-name');
+  const ruleDescEl = document.getElementById('velada-obs-rule-desc');
+  const ruleNoteEl = document.getElementById('velada-obs-rule-note');
+  const winnerModal = document.getElementById('velada-obs-winner-modal');
+  const winnerBox = document.getElementById('velada-obs-winner-box');
+  const winnerNameEl = document.getElementById('velada-obs-winner-name');
+  const winnerMethodEl = document.getElementById('velada-obs-winner-method');
+  const winRedNameEl = document.getElementById('velada-obs-win-red-name');
+  const winBlueNameEl = document.getElementById('velada-obs-win-blue-name');
+  const winRedPtsEl = document.getElementById('velada-obs-win-red-pts');
+  const winBluePtsEl = document.getElementById('velada-obs-win-blue-pts');
+
+  const bellSfx = new Audio('/assets/sfx/campana.mp3');
+  const tablillasSfx = new Audio('/assets/sfx/tablillas.mp3');
+
+  let veladaRules = [
+    { id: 'el_manco', name: 'El Manco', color: '#ef4444', icon: '🥊' },
+    { id: 'solo_jab', name: 'Solo Jab', color: '#00ff66', icon: '⚡' },
+    { id: 'cuerpo_a_cuerpo', name: 'Cuerpo a Cuerpo', color: '#f59e0b', icon: '🛡️' },
+    { id: 'pies_cemento', name: 'Pies de Cemento', color: '#38bdf8', icon: '🧱' }
+  ];
+
+  let wheelAngle = 0;
+  let wheelSpinning = false;
+  let wheelHideTimer = null;
+  let ruleCompactTimer = null;
+  let bannerTimer = null;
+  let lastShownRuleId = null;
+  let confettiAnimId = null;
+  let isHudCurrentlyVisible = false;
+
+  function fmtTime(sec) {
+    const s = Math.max(0, Number(sec) || 0);
+    return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  }
+
+  function playVeladaBeep(freqStart, freqEnd, dur, vol = 0.16) {
+    if (typeof isMasterMuted !== 'undefined' && isMasterMuted) return;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      const ctx = new AC();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freqStart, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(freqEnd, ctx.currentTime + dur);
+      gain.gain.setValueAtTime(vol, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + dur + 0.02);
+      setTimeout(() => { try { ctx.close(); } catch (e) {} }, (dur + 0.15) * 1000);
+    } catch (e) {}
+  }
+
+  function playVeladaSound(type) {
+    if (!isHudCurrentlyVisible) return;
+    if (typeof isMasterMuted !== 'undefined' && isMasterMuted) return;
+    try {
+      if (type === 'bell') {
+        const a = bellSfx.cloneNode(); a.volume = 0.9; a.play().catch(() => {});
+      } else if (type === 'triple_bell') {
+        [0, 450, 900].forEach(d => setTimeout(() => {
+          const a = bellSfx.cloneNode(); a.volume = 0.9; a.play().catch(() => {});
+        }, d));
+      } else if (type === 'tablillas') {
+        const a = tablillasSfx.cloneNode(); a.volume = 0.95; a.play().catch(() => {});
+      } else if (type === 'tick') {
+        playVeladaBeep(950, 320, 0.035, 0.12);
+      } else if (type === 'point') {
+        playVeladaBeep(480, 920, 0.08, 0.14);
+      } else if (type === 'rule_selected') {
+        [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
+          setTimeout(() => playVeladaBeep(f, f * 1.02, 0.25, 0.14), idx * 65);
+        });
+      } else if (type === 'victory') {
+        const fanfare = new Audio('/assets/sfx/winner-fanfare.mp3');
+        fanfare.volume = 0.85;
+        fanfare.play().catch(() => {});
+      }
+    } catch (e) {}
+  }
+
+  function drawVeladaWheel(angle) {
+    if (!wheelCtx || !wheelCanvas || !veladaRules.length) return;
+    const n = veladaRules.length;
+    const slice = (2 * Math.PI) / n;
+    const cx = wheelCanvas.width / 2;
+    const cy = wheelCanvas.height / 2;
+    const r = cx - 10;
+
+    wheelCtx.clearRect(0, 0, wheelCanvas.width, wheelCanvas.height);
+
+    for (let i = 0; i < n; i++) {
+      const a0 = angle + i * slice;
+      const a1 = a0 + slice;
+      const rule = veladaRules[i];
+
+      wheelCtx.beginPath();
+      wheelCtx.moveTo(cx, cy);
+      wheelCtx.arc(cx, cy, r, a0, a1);
+      wheelCtx.closePath();
+      wheelCtx.fillStyle = rule.color || '#00ff66';
+      wheelCtx.fill();
+
+      wheelCtx.lineWidth = 4;
+      wheelCtx.strokeStyle = '#060b0f';
+      wheelCtx.stroke();
+
+      wheelCtx.save();
+      wheelCtx.translate(cx, cy);
+      wheelCtx.rotate(a0 + slice / 2);
+      wheelCtx.textAlign = 'right';
+      wheelCtx.fillStyle = '#ffffff';
+      wheelCtx.font = 'bold 24px "Chakra Petch", sans-serif';
+      wheelCtx.shadowColor = 'rgba(0,0,0,0.9)';
+      wheelCtx.shadowBlur = 8;
+      wheelCtx.fillText(`${rule.icon || '🥊'} ${rule.name}`, r - 18, 8);
+      wheelCtx.restore();
+    }
+
+    wheelCtx.beginPath();
+    wheelCtx.arc(cx, cy, r, 0, 2 * Math.PI);
+    wheelCtx.lineWidth = 8;
+    wheelCtx.strokeStyle = '#00ff66';
+    wheelCtx.stroke();
+  }
+
+  drawVeladaWheel(0);
+
+  function animateVeladaSpin(targetRule, duration = 2200) {
+    if (!isHudCurrentlyVisible || !targetRule) return;
+    wheelSpinning = true;
+    if (wheelHideTimer) clearTimeout(wheelHideTimer);
+    if (rouletteWrap) rouletteWrap.classList.add('is-visible');
+    if (ruleCard) ruleCard.classList.remove('is-visible', 'compact-mode');
+
+    const n = veladaRules.length || 4;
+    const slice = (2 * Math.PI) / n;
+    const idx = Math.max(0, veladaRules.findIndex(r => r.id === targetRule.id));
+    const pointerAngle = (3 * Math.PI) / 2;
+    const targetMid = idx * slice + slice / 2;
+    const extraSpins = 6 * 2 * Math.PI;
+    const normCurr = wheelAngle % (2 * Math.PI);
+    let finalAngle = pointerAngle - targetMid;
+    while (finalAngle < normCurr + extraSpins) finalAngle += 2 * Math.PI;
+
+    const startA = wheelAngle;
+    const deltaA = finalAngle - startA;
+    const t0 = performance.now();
+    let lastTick = startA;
+
+    function frame(now) {
+      const p = Math.min((now - t0) / duration, 1);
+      const ease = 1 - Math.pow(1 - p, 3.2);
+      wheelAngle = startA + deltaA * ease;
+      if (Math.abs(wheelAngle - lastTick) >= slice * 0.65) {
+        playVeladaSound('tick');
+        lastTick = wheelAngle;
+      }
+      drawVeladaWheel(wheelAngle);
+      if (p < 1) {
+        requestAnimationFrame(frame);
+      } else {
+        wheelAngle = finalAngle;
+        drawVeladaWheel(wheelAngle);
+        wheelSpinning = false;
+        wheelHideTimer = setTimeout(() => {
+          if (rouletteWrap) rouletteWrap.classList.remove('is-visible');
+        }, 1200);
+      }
+    }
+    requestAnimationFrame(frame);
+  }
+
+  function startVeladaConfetti() {
+    const c = document.getElementById('velada-confetti-canvas');
+    if (!c) return;
+    const ctx = c.getContext('2d');
+    c.width = window.innerWidth;
+    c.height = window.innerHeight;
+    const colors = ['#00ff66', '#ef4444', '#38bdf8', '#f59e0b', '#ffffff'];
+    const parts = Array.from({ length: 140 }, () => ({
+      x: Math.random() * c.width,
+      y: Math.random() * c.height - c.height,
+      s: Math.random() * 8 + 5,
+      c: colors[Math.floor(Math.random() * colors.length)],
+      vy: Math.random() * 4 + 2,
+      vx: (Math.random() - 0.5) * 3,
+      r: Math.random() * 360,
+      vr: (Math.random() - 0.5) * 8
+    }));
+    if (confettiAnimId) cancelAnimationFrame(confettiAnimId);
+    (function loop() {
+      ctx.clearRect(0, 0, c.width, c.height);
+      parts.forEach(p => {
+        p.y += p.vy; p.x += p.vx; p.r += p.vr;
+        if (p.y > c.height) { p.y = -20; p.x = Math.random() * c.width; }
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.r * Math.PI / 180);
+        ctx.fillStyle = p.c;
+        ctx.fillRect(-p.s / 2, -p.s / 2, p.s, p.s * 0.6);
+        ctx.restore();
+      });
+      confettiAnimId = requestAnimationFrame(loop);
+    })();
+  }
+
+  function stopVeladaConfetti() {
+    if (confettiAnimId) { cancelAnimationFrame(confettiAnimId); confettiAnimId = null; }
+  }
+
+  function renderVeladaOverlay(st) {
+    if (!st) return;
+    if (Array.isArray(st.rules) && st.rules.length > 0) {
+      veladaRules = st.rules;
+      if (!wheelSpinning) drawVeladaWheel(wheelAngle);
+    }
+
+    const active = Boolean(st.isOverlayActive);
+    isHudCurrentlyVisible = active;
+    hud.classList.toggle('is-active', active);
+    document.body.classList.toggle('velada-combat-active', active);
+    if (!active) {
+      stopVeladaConfetti();
+      return;
+    }
+
+    if (redNameEl) redNameEl.textContent = st.redFighter || 'Esquina Roja';
+    if (blueNameEl) blueNameEl.textContent = st.blueFighter || 'Esquina Azul';
+    if (redScoreEl) redScoreEl.textContent = st.scores ? st.scores.red : 0;
+    if (blueScoreEl) blueScoreEl.textContent = st.scores ? st.scores.blue : 0;
+
+    if (roundPillEl) roundPillEl.className = 'velada-round-pill';
+    if (timerEl) timerEl.classList.remove('urgent');
+
+    if (st.phase === 'fighting' || st.phase === 'paused') {
+      if (roundPillEl) roundPillEl.textContent = `ROUND ${st.currentRound} / ${st.maxRounds}${st.phase === 'paused' ? ' • PAUSA' : ''}`;
+      if (timerEl) {
+        timerEl.textContent = fmtTime(st.roundTimeLeft);
+        if (st.roundTimeLeft <= 10 && st.roundTimeLeft > 0) timerEl.classList.add('urgent');
+      }
+      if (progressEl) progressEl.style.width = `${(st.roundTimeLeft / (st.roundDuration || 90)) * 100}%`;
+    } else if (st.phase === 'rest') {
+      if (roundPillEl) { roundPillEl.classList.add('rest-mode'); roundPillEl.textContent = st.restTimeLeft <= 10 ? '¡SEGUNDOS AFUERA!' : `DESCANSO • R${st.currentRound}`; }
+      if (timerEl) { timerEl.textContent = fmtTime(st.restTimeLeft); if (st.restTimeLeft <= 10) timerEl.classList.add('urgent'); }
+      if (progressEl) progressEl.style.width = `${(st.restTimeLeft / (st.restDuration || 60)) * 100}%`;
+    } else if (st.phase === 'protection') {
+      if (roundPillEl) { roundPillEl.classList.add('protection-mode'); roundPillEl.textContent = 'CUENTA DE PROTECCIÓN (8s)'; }
+      if (timerEl) { timerEl.textContent = `00:0${st.protectionCount}`; timerEl.classList.add('urgent'); }
+      if (progressEl) progressEl.style.width = `${(st.protectionCount / 8) * 100}%`;
+    } else if (st.phase === 'recovery') {
+      if (roundPillEl) { roundPillEl.classList.add('rest-mode'); roundPillEl.textContent = 'RECUPERACIÓN (1 MIN)'; }
+      if (timerEl) timerEl.textContent = fmtTime(st.recoveryTimeLeft);
+      if (progressEl) progressEl.style.width = `${(st.recoveryTimeLeft / 60) * 100}%`;
+    } else if (st.phase === 'finished') {
+      if (roundPillEl) roundPillEl.textContent = 'COMBATE FINALIZADO';
+      if (timerEl) timerEl.textContent = '00:00';
+      if (progressEl) progressEl.style.width = '0%';
+    } else {
+      if (roundPillEl) roundPillEl.textContent = 'LISTOS • ROUND 1 / 3';
+      if (timerEl) timerEl.textContent = '01:30';
+      if (progressEl) progressEl.style.width = '100%';
+    }
+
+    // Desafío activo de la ruleta
+    const hasRule = st.currentRule && (st.phase === 'fighting' || st.phase === 'paused') && !wheelSpinning;
+    if (hasRule) {
+      if (topRulePillEl) {
+        topRulePillEl.classList.remove('is-hidden');
+        topRulePillEl.textContent = `${st.currentRule.icon || '🥊'} ${st.currentRule.name} • ${st.rouletteTimeLeft}s`;
+      }
+      if (ruleIconEl) ruleIconEl.textContent = st.currentRule.icon || '🥊';
+      if (ruleNameEl) ruleNameEl.textContent = st.currentRule.name;
+      if (ruleDescEl) ruleDescEl.textContent = st.currentRule.description;
+      if (ruleNoteEl) ruleNoteEl.textContent = st.currentRule.scoringNote || '1 pt por golpe válido (0 pts si incumple)';
+      if (ruleCountdownEl) ruleCountdownEl.textContent = `⏳ ${st.rouletteTimeLeft}s`;
+
+      if (ruleCard) {
+        const ruleChanged = lastShownRuleId !== st.currentRule.id;
+        if (ruleChanged) {
+          lastShownRuleId = st.currentRule.id;
+          ruleCard.classList.remove('compact-mode');
+          ruleCard.classList.add('is-visible');
+          if (ruleCompactTimer) clearTimeout(ruleCompactTimer);
+          ruleCompactTimer = setTimeout(() => {
+            if (ruleCard.classList.contains('is-visible')) ruleCard.classList.add('compact-mode');
+          }, 7000);
+        } else if (!ruleCard.classList.contains('is-visible')) {
+          ruleCard.classList.add('is-visible');
+        }
+      }
+    } else {
+      lastShownRuleId = null;
+      if (topRulePillEl) topRulePillEl.classList.add('is-hidden');
+      if (ruleCard) ruleCard.classList.remove('is-visible', 'compact-mode');
+    }
+
+    // Modal ganador
+    if (st.winnerDeclaration && winnerModal) {
+      const w = st.winnerDeclaration;
+      if (winnerNameEl) winnerNameEl.textContent = w.winnerName;
+      if (winnerMethodEl) winnerMethodEl.textContent = w.method;
+      if (winRedNameEl) winRedNameEl.textContent = st.redFighter || 'Rojo';
+      if (winBlueNameEl) winBlueNameEl.textContent = st.blueFighter || 'Azul';
+      if (winRedPtsEl) winRedPtsEl.textContent = w.redScore ?? 0;
+      if (winBluePtsEl) winBluePtsEl.textContent = w.blueScore ?? 0;
+      if (winnerBox) winnerBox.className = `velada-winner-box ${w.winner === 'red' ? 'red-win' : w.winner === 'blue' ? 'blue-win' : ''}`;
+      if (winnerModal.classList.contains('is-hidden')) {
+        winnerModal.classList.remove('is-hidden');
+        startVeladaConfetti();
+      }
+    } else if (winnerModal) {
+      winnerModal.classList.add('is-hidden');
+      stopVeladaConfetti();
+    }
+  }
+
+  socket.on('velada-state', renderVeladaOverlay);
+  socket.on('velada-spin', (data) => {
+    if (data && data.rule) animateVeladaSpin(data.rule, data.duration || 2200);
+  });
+  socket.on('velada-sound', playVeladaSound);
+  socket.on('velada-banner', (b) => {
+    if (!isHudCurrentlyVisible || !bannerEl || !b || !b.title) return;
+    if (bannerTitleEl) bannerTitleEl.textContent = b.title;
+    if (bannerDescEl) bannerDescEl.textContent = b.message || '';
+    bannerEl.className = `velada-obs-banner ${b.type === 'warning' ? 'warning' : ''}`;
+    if (bannerTimer) clearTimeout(bannerTimer);
+    bannerTimer = setTimeout(() => bannerEl.classList.add('is-hidden'), 5000);
+  });
+})();
+
+
 
 

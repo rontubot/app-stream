@@ -8,7 +8,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
   <link rel="icon" type="image/png" sizes="192x192" href="/assets/favicon-192.png">
   <link rel="apple-touch-icon" href="/assets/favicon-192.png">
-  <link rel="stylesheet" href="/css/overlay.css?v=20261222c">
+  <link rel="stylesheet" href="/css/overlay.css?v=20261222g">
   <link rel="stylesheet" href="/css/multicam.css">
 </head>
 <body>
@@ -662,9 +662,102 @@
       </div>
     </div>
 
+    <!-- ============================================================
+         HUD EN VIVO: LA VELADA DEL CAOS (CRONÓMETRO, MARCADOR Y RULETA 1V1)
+         ============================================================ -->
+    <div id="velada-combat-hud" class="velada-combat-hud" aria-hidden="true">
+      <!-- MARCADOR SUPERIOR -->
+      <div class="velada-top-scoreboard">
+        <div class="velada-team-card red">
+          <div class="velada-team-score" id="velada-obs-red-score">0</div>
+          <div class="velada-team-info">
+            <span class="velada-team-badge">🔴 ESQUINA ROJA</span>
+            <div class="velada-fighter-name" id="velada-obs-red-name">ESQUINA ROJA</div>
+          </div>
+        </div>
+
+        <div class="velada-match-center">
+          <div class="velada-brand-row">
+            <img src="/assets/logo-velada-del-caos.png?v=3" class="velada-mini-logo" alt="La Velada">
+            <span>LA VELADA DEL CAOS • 1V1</span>
+          </div>
+          <div class="velada-round-pill" id="velada-obs-round-pill">ROUND 1 / 3</div>
+          <div class="velada-timer-digits" id="velada-obs-timer">01:30</div>
+          <div class="velada-progress-bar">
+            <div class="velada-progress-fill" id="velada-obs-progress" style="width: 100%;"></div>
+          </div>
+          <div class="velada-active-rule-pill is-hidden" id="velada-obs-top-rule-pill"></div>
+        </div>
+
+        <div class="velada-team-card blue">
+          <div class="velada-team-info">
+            <span class="velada-team-badge">ESQUINA AZUL 🔵</span>
+            <div class="velada-fighter-name" id="velada-obs-blue-name">ESQUINA AZUL</div>
+          </div>
+          <div class="velada-team-score" id="velada-obs-blue-score">0</div>
+        </div>
+      </div>
+
+      <!-- BANNER CENTRAL DE ALERTAS -->
+      <div id="velada-obs-banner" class="velada-obs-banner is-hidden">
+        <h2 id="velada-obs-banner-title">¡SEGUNDOS AFUERA!</h2>
+        <p id="velada-obs-banner-desc">Asistentes despejan el ring.</p>
+      </div>
+
+      <!-- DOCK INFERIOR: RULETA (IZQ) Y TARJETA DE DESAFÍO ACTIVO (DER) -->
+      <div class="velada-bottom-dock">
+        <div class="velada-roulette-wrap" id="velada-obs-roulette">
+          <div class="velada-wheel-box">
+            <div class="velada-wheel-pointer"></div>
+            <canvas id="velada-wheel-canvas" width="420" height="420"></canvas>
+            <div class="velada-wheel-cap">🥊</div>
+          </div>
+          <div class="velada-wheel-label">RULETA DEL CAOS</div>
+        </div>
+
+        <div class="velada-rule-card" id="velada-obs-rule-card">
+          <div class="velada-rule-header">
+            <span class="velada-rule-tag">⚡ DESAFÍO ACTIVO • RULETA</span>
+            <span class="velada-rule-countdown" id="velada-obs-rule-countdown">⏳ 30s</span>
+          </div>
+          <div class="velada-rule-title-row">
+            <span class="velada-rule-icon" id="velada-obs-rule-icon">🥊</span>
+            <span class="velada-rule-name" id="velada-obs-rule-name">EL MANCO</span>
+          </div>
+          <p class="velada-rule-desc" id="velada-obs-rule-desc">Una mano a la espalda o pegada al cuerpo.</p>
+          <div class="velada-rule-foot">
+            <span class="velada-rule-note" id="velada-obs-rule-note">1 pt por golpe válido (0 pts si incumple)</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- MODAL DE GANADOR -->
+      <div id="velada-obs-winner-modal" class="velada-winner-modal is-hidden">
+        <canvas id="velada-confetti-canvas"></canvas>
+        <div class="velada-winner-box" id="velada-obs-winner-box">
+          <div class="velada-winner-event">LA VELADA DEL CAOS • BIRRAVERDE</div>
+          <div class="velada-winner-crown">👑</div>
+          <div class="velada-winner-sub">¡VENCEDOR OFICIAL!</div>
+          <h1 class="velada-winner-name" id="velada-obs-winner-name">ESQUINA ROJA</h1>
+          <div class="velada-winner-method" id="velada-obs-winner-method">DECISIÓN DE LOS JUECES</div>
+          <div class="velada-winner-recap">
+            <div class="velada-recap-col red">
+              <span class="velada-recap-name" id="velada-obs-win-red-name">ROJO</span>
+              <span class="velada-recap-pts" id="velada-obs-win-red-pts">0</span>
+            </div>
+            <div class="velada-recap-vs">VS</div>
+            <div class="velada-recap-col blue">
+              <span class="velada-recap-name" id="velada-obs-win-blue-name">AZUL</span>
+              <span class="velada-recap-pts" id="velada-obs-win-blue-pts">0</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="/js/overlay.js?v=20261222c"></script>
+  <script src="/js/overlay.js?v=20261222g"></script>
 </body>
 </html>

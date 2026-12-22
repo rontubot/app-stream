@@ -1236,6 +1236,210 @@ if (btnDeckCreateFight) {
   btnDeckCreateFight.addEventListener('click', () => openFightModal(null));
 }
 
+// ============================================================
+// CONTROL INTEGRADO: RULETA DEL CAOS & CRONÓMETRO EN VIVO (1V1)
+// ============================================================
+(function initVeladaCombatAdmin() {
+  const btnToggleOverlay = document.getElementById('btn-velada-toggle-overlay');
+  const textToggleOverlay = document.getElementById('text-velada-toggle-overlay');
+  const hudBadge = document.getElementById('velada-live-hud-badge');
+  const btnSyncSelected = document.getElementById('btn-velada-sync-selected');
+
+  const inputTimerLink = document.getElementById('input-velada-timer-link');
+  const btnCopyTimer = document.getElementById('btn-copy-velada-timer');
+  const inputPuntosLink = document.getElementById('input-velada-puntos-link');
+  const btnCopyPuntos = document.getElementById('btn-copy-velada-puntos');
+
+  const phaseEl = document.getElementById('velada-admin-phase');
+  const roundEl = document.getElementById('velada-admin-round');
+  const clockEl = document.getElementById('velada-admin-clock');
+  const spinCountdownEl = document.getElementById('velada-admin-spin-countdown');
+  const ruleTitleEl = document.getElementById('velada-admin-rule-title');
+  const ruleDescEl = document.getElementById('velada-admin-rule-desc');
+
+  const redLabelEl = document.getElementById('velada-admin-red-label');
+  const blueLabelEl = document.getElementById('velada-admin-blue-label');
+  const redScoreEl = document.getElementById('velada-admin-red-score');
+  const blueScoreEl = document.getElementById('velada-admin-blue-score');
+  const inputRedName = document.getElementById('input-velada-red-name');
+  const inputBlueName = document.getElementById('input-velada-blue-name');
+
+  const selectManualRule = document.getElementById('select-velada-manual-rule');
+  const selectVictoryMethod = document.getElementById('select-velada-victory-method');
+
+  if (!btnToggleOverlay) return;
+
+  const baseOrigin = window.location.origin;
+  if (inputTimerLink) inputTimerLink.value = `${baseOrigin}/velada-timer`;
+  if (inputPuntosLink) inputPuntosLink.value = `${baseOrigin}/velada-puntos`;
+
+  function copyLinkValue(inputEl, label) {
+    if (!inputEl) return;
+    navigator.clipboard.writeText(inputEl.value).then(() => {
+      showToast(`📋 Link de ${label} copiado`);
+    }).catch(() => {
+      inputEl.select();
+      document.execCommand('copy');
+      showToast(`📋 Link de ${label} copiado`);
+    });
+  }
+
+  if (btnCopyTimer) btnCopyTimer.addEventListener('click', () => copyLinkValue(inputTimerLink, 'Cronómetro TV'));
+  if (btnCopyPuntos) btnCopyPuntos.addEventListener('click', () => copyLinkValue(inputPuntosLink, 'Contador de Puntos'));
+
+  function sendVeladaAction(action, payload = {}) {
+    socket.emit('velada-action', { action, payload });
+  }
+
+  let selectedWinnerSide = 'red';
+  let latestVeladaState = null;
+
+  function fmtVeladaTime(sec) {
+    const s = Math.max(0, Number(sec) || 0);
+    return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  }
+
+  function renderVeladaAdmin(st) {
+    if (!st) return;
+    latestVeladaState = st;
+
+    const active = Boolean(st.isOverlayActive);
+    if (hudBadge) {
+      hudBadge.textContent = active ? 'EN VIVO OBS' : 'HUD OCULTO';
+      hudBadge.className = active
+        ? 'px-2 py-0.5 rounded bg-cyber-green text-black text-[10px] font-mono font-bold uppercase animate-pulse'
+        : 'px-2 py-0.5 rounded bg-gray-800 text-gray-400 border border-gray-700 text-[10px] font-mono font-bold uppercase';
+    }
+    if (textToggleOverlay) {
+      textToggleOverlay.textContent = active ? 'OCULTAR RULETA & RELOJ DE OBS' : 'ACTIVAR RULETA & RELOJ EN OBS';
+    }
+    btnToggleOverlay.className = active
+      ? 'flex-1 lg:flex-initial px-4 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white font-chakra font-extrabold text-xs uppercase transition-all flex items-center justify-center gap-1.5 shadow-[0_0_16px_rgba(239,68,68,0.35)] cursor-pointer'
+      : 'flex-1 lg:flex-initial px-4 py-2 rounded-lg bg-cyber-green text-black hover:bg-emerald-400 font-chakra font-extrabold text-xs uppercase transition-all flex items-center justify-center gap-1.5 shadow-[0_0_16px_rgba(0,255,102,0.3)] cursor-pointer';
+
+    if (redLabelEl) redLabelEl.textContent = `🔴 ${st.redFighter || 'ROJO'}`;
+    if (blueLabelEl) blueLabelEl.textContent = `🔵 ${st.blueFighter || 'AZUL'}`;
+    if (redScoreEl) redScoreEl.textContent = st.scores ? st.scores.red : 0;
+    if (blueScoreEl) blueScoreEl.textContent = st.scores ? st.scores.blue : 0;
+    if (inputRedName && document.activeElement !== inputRedName) inputRedName.value = st.redFighter || '';
+    if (inputBlueName && document.activeElement !== inputBlueName) inputBlueName.value = st.blueFighter || '';
+
+    const phaseMap = {
+      idle: 'EN ESPERA',
+      fighting: 'COMBATE ACTIVO',
+      paused: 'PAUSA (¡STOP!)',
+      rest: 'DESCANSO 1:00',
+      protection: 'CUENTA 8s',
+      recovery: 'RECUPERACIÓN 1M',
+      finished: 'FINALIZADO'
+    };
+    if (phaseEl) phaseEl.textContent = phaseMap[st.phase] || st.phase;
+    if (roundEl) roundEl.textContent = st.phase === 'rest' ? `DESCANSO • R${st.currentRound}` : `ROUND ${st.currentRound} / ${st.maxRounds}`;
+    if (clockEl) {
+      if (st.phase === 'rest') clockEl.textContent = fmtVeladaTime(st.restTimeLeft);
+      else if (st.phase === 'protection') clockEl.textContent = `00:0${st.protectionCount}`;
+      else if (st.phase === 'recovery') clockEl.textContent = fmtVeladaTime(st.recoveryTimeLeft);
+      else clockEl.textContent = fmtVeladaTime(st.roundTimeLeft);
+    }
+
+    if (spinCountdownEl) {
+      spinCountdownEl.textContent = st.rouletteSpinning ? 'GIRANDO...' : `${st.rouletteTimeLeft}s`;
+    }
+    if (st.currentRule) {
+      if (ruleTitleEl) ruleTitleEl.textContent = `${st.currentRule.icon || '🥊'} ${st.currentRule.name}`;
+      if (ruleDescEl) ruleDescEl.textContent = st.currentRule.description;
+    } else {
+      if (ruleTitleEl) ruleTitleEl.textContent = '🥊 Sin desafío activo';
+      if (ruleDescEl) ruleDescEl.textContent = 'Al iniciar cada round la ruleta gira automáticamente y vuelve a girar cada 30s.';
+    }
+  }
+
+  btnToggleOverlay.addEventListener('click', () => {
+    const nextActive = !(latestVeladaState && latestVeladaState.isOverlayActive);
+    sendVeladaAction('toggle_overlay', { active: nextActive });
+    showToast(nextActive ? '📡 Ruleta y Cronómetro ACTIVADOS en /overlay' : '👁️ Ruleta y Cronómetro ocultados de /overlay');
+  });
+
+  if (btnSyncSelected) {
+    btnSyncSelected.addEventListener('click', () => {
+      const f = fightsList.find(item => item.id === selectedFightId) || fightsList[0];
+      if (!f) {
+        showToast('⚠️ No hay pelea seleccionada', 'error');
+        return;
+      }
+      const rName = f.fighter1?.name || 'Esquina Roja';
+      const bName = f.fighter2?.name || 'Esquina Azul';
+      sendVeladaAction('update_fighters', { redFighter: rName, blueFighter: bName });
+      showToast(`🥊 Cargado: ${rName} vs ${bName}`);
+    });
+  }
+
+  const bindBtn = (id, fn) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('click', fn);
+  };
+
+  bindBtn('btn-velada-start', () => sendVeladaAction('start_combat'));
+  bindBtn('btn-velada-pause', () => sendVeladaAction('pause_combat'));
+  bindBtn('btn-velada-resume', () => sendVeladaAction('resume_combat'));
+  bindBtn('btn-velada-restart-round', () => sendVeladaAction('restart_round'));
+  bindBtn('btn-velada-protection', () => sendVeladaAction('start_protection'));
+  bindBtn('btn-velada-stop-protection', () => sendVeladaAction('stop_protection'));
+  bindBtn('btn-velada-recovery', () => sendVeladaAction('start_recovery'));
+  bindBtn('btn-velada-bell', () => sendVeladaAction('test_sound', { sound: 'bell' }));
+  bindBtn('btn-velada-tablillas', () => sendVeladaAction('test_sound', { sound: 'tablillas' }));
+  bindBtn('btn-velada-force-spin', () => sendVeladaAction('trigger_spin'));
+  bindBtn('btn-velada-apply-rule', () => sendVeladaAction('trigger_spin', { ruleId: selectManualRule ? selectManualRule.value : 'el_manco' }));
+  bindBtn('btn-velada-add-red', () => sendVeladaAction('score_delta', { side: 'red', delta: 1 }));
+  bindBtn('btn-velada-sub-red', () => {
+    if (confirm('¿Restar 1 punto a la Esquina Roja?')) sendVeladaAction('score_delta', { side: 'red', delta: -1 });
+  });
+  bindBtn('btn-velada-add-blue', () => sendVeladaAction('score_delta', { side: 'blue', delta: 1 }));
+  bindBtn('btn-velada-sub-blue', () => {
+    if (confirm('¿Restar 1 punto a la Esquina Azul?')) sendVeladaAction('score_delta', { side: 'blue', delta: -1 });
+  });
+  bindBtn('btn-velada-save-names', () => {
+    sendVeladaAction('update_fighters', {
+      redFighter: inputRedName ? inputRedName.value.trim() : 'Esquina Roja',
+      blueFighter: inputBlueName ? inputBlueName.value.trim() : 'Esquina Azul'
+    });
+    showToast('✅ Nombres de esquinas actualizados');
+  });
+
+  document.querySelectorAll('.btn-velada-round').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      sendVeladaAction('set_round', { roundNum: parseInt(btn.getAttribute('data-velada-round'), 10) });
+    });
+  });
+
+  document.querySelectorAll('.btn-velada-pick-winner').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      selectedWinnerSide = btn.getAttribute('data-velada-winner') || 'red';
+      document.querySelectorAll('.btn-velada-pick-winner').forEach(b => b.classList.remove('ring-2', 'ring-amber-400', 'bg-amber-400/20'));
+      btn.classList.add('ring-2', 'ring-amber-400', 'bg-amber-400/20');
+    });
+  });
+
+  bindBtn('btn-velada-proclaim', () => {
+    sendVeladaAction('proclaim_winner', {
+      winner: selectedWinnerSide,
+      method: selectVictoryMethod ? selectVictoryMethod.value : 'Decisión de los Jueces'
+    });
+    showToast('👑 Ganador oficial proclamado en vivo');
+  });
+
+  bindBtn('btn-velada-clear-winner', () => sendVeladaAction('clear_winner'));
+  bindBtn('btn-velada-reset', () => {
+    if (confirm('¿Reiniciar cronómetro, ruleta y marcador a 0 - 0?')) {
+      sendVeladaAction('reset_all');
+      showToast('🔄 Combate reiniciado');
+    }
+  });
+
+  socket.on('velada-state', renderVeladaAdmin);
+  fetch('/api/velada/state').then(r => r.ok ? r.json() : null).then(st => { if (st) renderVeladaAdmin(st); }).catch(() => {});
+})();
+
 function renderFightsSelect() {
   if (labelFightsCount) {
     const len = fightsList.length;

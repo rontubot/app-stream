@@ -4965,6 +4965,487 @@ app.get(['/buzzer', '/jugar', '/trivia', '/equipos'], (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'buzzer.html'));
 });
 
+// Rutas públicas: La Velada del Caos — Cronómetro TV y Contador de Puntos Móvil (Reglamento Oficial 1v1)
+app.get(['/velada-timer', '/tv', '/timer'], (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'velada-timer.html'));
+});
+
+app.get(['/velada-puntos', '/puntos', '/juez'], (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'velada-puntos.html'));
+});
+
+// ============================================================
+// MOTOR OFICIAL "LA VELADA DEL CAOS" (MODALIDAD 1V1 • REGLAMENTO OFICIAL)
+// 3 Rounds de 1:30 (90s) • Descanso 1:00 (60s) • Ruleta cada 30s (4 desafíos oficiales)
+// Sin bonos extra • +1 pt por golpe válido cumpliendo desafío • Victoria por TKO / Jueces / Descalificación
+// ============================================================
+const VELADA_OFFICIAL_RULES = [
+  {
+    id: 'el_manco',
+    name: 'El Manco',
+    description: 'Una mano a la espalda o pegada al cuerpo. Solo se permite pelear y puntuar conectando con la mano libre.',
+    scoringNote: '1 pt por golpe válido (0 pts si incumple)',
+    color: '#ef4444',
+    icon: '🥊'
+  },
+  {
+    id: 'solo_jab',
+    name: 'Solo Jab',
+    description: 'Solo se permiten y puntúan los golpes rectos con la mano adelantada. Ganchos y cruzados están prohibidos y valen 0 puntos.',
+    scoringNote: '1 pt por golpe válido (0 pts si incumple)',
+    color: '#00ff66',
+    icon: '⚡'
+  },
+  {
+    id: 'cuerpo_a_cuerpo',
+    name: 'Cuerpo a Cuerpo',
+    description: 'Prohibidos estrictamente los golpes a la cabeza. Únicamente suman puntos los impactos limpios conectados al torso.',
+    scoringNote: '1 pt por golpe válido (0 pts si incumple)',
+    color: '#f59e0b',
+    icon: '🛡️'
+  },
+  {
+    id: 'pies_cemento',
+    name: 'Pies de Cemento',
+    description: 'Para que los golpes conectados sumen puntos, el peleador debe mantener al menos un pie dentro de la marca central del ring al impactar.',
+    scoringNote: '1 pt por golpe válido (0 pts fuera de zona)',
+    color: '#38bdf8',
+    icon: '🧱'
+  }
+];
+
+function createInitialVeladaState(preserveMeta = null) {
+  return {
+    isOverlayActive: preserveMeta ? Boolean(preserveMeta.isOverlayActive) : false,
+    redFighter: (preserveMeta && preserveMeta.redFighter) || 'Esquina Roja',
+    blueFighter: (preserveMeta && preserveMeta.blueFighter) || 'Esquina Azul',
+    phase: 'idle', // 'idle' | 'fighting' | 'paused' | 'rest' | 'protection' | 'recovery' | 'finished'
+    currentRound: 1,
+    maxRounds: 3,
+    roundDuration: 90,
+    roundTimeLeft: 90,
+    restDuration: 60,
+    restTimeLeft: 60,
+    rouletteInterval: 30,
+    rouletteTimeLeft: 30,
+    currentRule: null,
+    rouletteSpinning: false,
+    protectionCount: 0,
+    protectionRunning: false,
+    recoveryTimeLeft: 0,
+    recoveryRunning: false,
+    scores: {
+      red: 0,
+      blue: 0
+    },
+    winnerDeclaration: null,
+    bannerAlert: null,
+    rules: VELADA_OFFICIAL_RULES,
+    connectedDevices: 1,
+    history: []
+  };
+}
+
+let veladaState = createInitialVeladaState();
+let veladaSpinTimer = null;
+
+function logVeladaEvent(text) {
+  const time = new Date().toLocaleTimeString('es-AR', { hour12: false });
+  veladaState.history.unshift({ time, text });
+  if (veladaState.history.length > 40) veladaState.history.pop();
+}
+
+function broadcastVeladaState() {
+  if (io && io.engine) {
+    veladaState.connectedDevices = io.engine.clientsCount || 1;
+  }
+  io.emit('velada-state', veladaState);
+}
+
+function pickNextVeladaRule() {
+  let pool = VELADA_OFFICIAL_RULES.filter(r => !veladaState.currentRule || r.id !== veladaState.currentRule.id);
+  if (pool.length === 0) pool = VELADA_OFFICIAL_RULES;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+const VELADA_SPIN_MS = 2200;
+
+function executeVeladaRouletteSpin(forcedRule = null) {
+  const chosenRule = forcedRule || pickNextVeladaRule();
+  if (!chosenRule) return;
+
+  if (veladaSpinTimer) {
+    clearTimeout(veladaSpinTimer);
+    veladaSpinTimer = null;
+  }
+
+  veladaState.rouletteSpinning = true;
+  io.emit('velada-spin', { rule: chosenRule, duration: VELADA_SPIN_MS });
+  logVeladaEvent(`🎰 Giro de Ruleta del Caos: ${chosenRule.name}`);
+  broadcastVeladaState();
+
+  veladaSpinTimer = setTimeout(() => {
+    veladaSpinTimer = null;
+    veladaState.currentRule = chosenRule;
+    veladaState.rouletteSpinning = false;
+    io.emit('velada-sound', 'rule_selected');
+    logVeladaEvent(`⚡ Desafío activo (30s): "${chosenRule.name}" — 1 pt por golpe válido`);
+    broadcastVeladaState();
+  }, VELADA_SPIN_MS);
+}
+
+function handleVeladaRoundEnd() {
+  io.emit('velada-sound', 'bell');
+  logVeladaEvent(`🔔 Campana: Fin del Round ${veladaState.currentRound}`);
+
+  if (veladaSpinTimer) {
+    clearTimeout(veladaSpinTimer);
+    veladaSpinTimer = null;
+  }
+  veladaState.rouletteSpinning = false;
+  veladaState.currentRule = null;
+
+  if (veladaState.currentRound < veladaState.maxRounds) {
+    veladaState.phase = 'rest';
+    veladaState.restTimeLeft = veladaState.restDuration;
+    veladaState.bannerAlert = {
+      title: `DESCANSO — ROUND ${veladaState.currentRound} FINALIZADO`,
+      message: '1 minuto de hidratación y asistencia en esquinas. Reloj y ruleta en pausa.',
+      type: 'info'
+    };
+    io.emit('velada-banner', veladaState.bannerAlert);
+  } else {
+    veladaState.phase = 'finished';
+    io.emit('velada-sound', 'triple_bell');
+    veladaState.bannerAlert = {
+      title: 'COMBATE FINALIZADO',
+      message: '3 rounds completados. Esperando Decisión de los Jueces.',
+      type: 'info'
+    };
+    io.emit('velada-banner', veladaState.bannerAlert);
+    logVeladaEvent('🏆 3 Rounds completados. Decisión de los Jueces pendiente.');
+  }
+}
+
+function handleVeladaRestEnd() {
+  veladaState.currentRound += 1;
+  veladaState.phase = 'fighting';
+  veladaState.roundTimeLeft = veladaState.roundDuration;
+  veladaState.rouletteTimeLeft = veladaState.rouletteInterval;
+  veladaState.bannerAlert = null;
+
+  io.emit('velada-sound', 'bell');
+  logVeladaEvent(`🥊 Campana de Nuevo Round: Inicio del Round ${veladaState.currentRound}`);
+  executeVeladaRouletteSpin();
+}
+
+setInterval(() => {
+  if (veladaState.phase === 'fighting') {
+    if (veladaState.roundTimeLeft > 0) {
+      veladaState.roundTimeLeft -= 1;
+      veladaState.rouletteTimeLeft -= 1;
+
+      if (veladaState.roundTimeLeft === 10) {
+        io.emit('velada-sound', 'tablillas');
+        logVeladaEvent('🪵 ¡Últimos 10 segundos del asalto! (Tablillas)');
+      }
+
+      if (veladaState.rouletteTimeLeft <= 0 && veladaState.roundTimeLeft > 5) {
+        veladaState.rouletteTimeLeft = veladaState.rouletteInterval;
+        executeVeladaRouletteSpin();
+        return;
+      }
+
+      if (veladaState.roundTimeLeft <= 0) {
+        handleVeladaRoundEnd();
+      }
+    }
+    broadcastVeladaState();
+  } else if (veladaState.phase === 'rest') {
+    if (veladaState.restTimeLeft > 0) {
+      veladaState.restTimeLeft -= 1;
+      if (veladaState.restTimeLeft === 10) {
+        veladaState.bannerAlert = {
+          title: '¡SEGUNDOS AFUERA!',
+          message: 'Asistentes despejan el ring y ambos peleadores se colocan el bucal.',
+          type: 'warning'
+        };
+        io.emit('velada-sound', 'tablillas');
+        io.emit('velada-banner', veladaState.bannerAlert);
+        logVeladaEvent('⚠️ ¡Segundos Afuera! 10s para el próximo round.');
+      }
+      if (veladaState.restTimeLeft <= 0) {
+        handleVeladaRestEnd();
+        return;
+      }
+    }
+    broadcastVeladaState();
+  } else if (veladaState.phase === 'protection' && veladaState.protectionRunning) {
+    if (veladaState.protectionCount > 0) {
+      veladaState.protectionCount -= 1;
+      io.emit('velada-sound', 'tick');
+      if (veladaState.protectionCount <= 0) {
+        veladaState.protectionRunning = false;
+        veladaState.phase = 'fighting';
+        io.emit('velada-sound', 'bell');
+        logVeladaEvent('🛡️ Cuenta de protección (8s) completada. ¡Combate reanudado ("¡BOX!")!');
+      }
+    }
+    broadcastVeladaState();
+  } else if (veladaState.phase === 'recovery' && veladaState.recoveryRunning) {
+    if (veladaState.recoveryTimeLeft > 0) {
+      veladaState.recoveryTimeLeft -= 1;
+      if (veladaState.recoveryTimeLeft <= 0) {
+        veladaState.recoveryRunning = false;
+        veladaState.phase = 'paused';
+        io.emit('velada-sound', 'tablillas');
+        logVeladaEvent('🩹 Recuperación de 1 minuto finalizada. Listo para reanudar ("¡BOX!").');
+      }
+    }
+    broadcastVeladaState();
+  }
+}, 1000);
+
+function processVeladaAction(action, data = {}) {
+  switch (action) {
+    case 'toggle_overlay':
+      veladaState.isOverlayActive = typeof data.active === 'boolean'
+        ? data.active
+        : !veladaState.isOverlayActive;
+      logVeladaEvent(veladaState.isOverlayActive
+        ? '📡 HUD de Combate y Ruleta ACTIVADO en /overlay'
+        : '👁️ HUD de Combate y Ruleta OCULTADO de /overlay');
+      break;
+
+    case 'update_fighters':
+      if (typeof data.redFighter === 'string' && data.redFighter.trim()) {
+        veladaState.redFighter = data.redFighter.trim();
+      }
+      if (typeof data.blueFighter === 'string' && data.blueFighter.trim()) {
+        veladaState.blueFighter = data.blueFighter.trim();
+      }
+      logVeladaEvent(`🥊 Peleadores actualizados: ${veladaState.redFighter} (Rojo) vs ${veladaState.blueFighter} (Azul)`);
+      break;
+
+    case 'start_combat':
+      if (veladaState.phase === 'idle' || veladaState.phase === 'finished') {
+        veladaState.phase = 'fighting';
+        veladaState.currentRound = 1;
+        veladaState.roundTimeLeft = veladaState.roundDuration;
+        veladaState.rouletteTimeLeft = veladaState.rouletteInterval;
+        veladaState.currentRule = null;
+        veladaState.rouletteSpinning = false;
+        veladaState.protectionRunning = false;
+        veladaState.protectionCount = 0;
+        veladaState.recoveryRunning = false;
+        veladaState.recoveryTimeLeft = 0;
+        veladaState.winnerDeclaration = null;
+        veladaState.bannerAlert = null;
+        io.emit('velada-sound', 'bell');
+        logVeladaEvent('🔥 ¡Combate 1v1 iniciado! Round 1 (1:30)');
+        executeVeladaRouletteSpin();
+        return;
+      } else if (veladaState.phase === 'paused' || veladaState.phase === 'recovery') {
+        veladaState.phase = 'fighting';
+        veladaState.recoveryRunning = false;
+        veladaState.recoveryTimeLeft = 0;
+        io.emit('velada-sound', 'bell');
+        logVeladaEvent('▶️ Combate reanudado ("¡BOX!")');
+      }
+      break;
+
+    case 'pause_combat':
+      if (veladaState.phase === 'fighting') {
+        veladaState.phase = 'paused';
+        io.emit('velada-sound', 'tablillas');
+        logVeladaEvent('⏸️ Combate pausado ("¡STOP!")');
+      }
+      break;
+
+    case 'resume_combat':
+      if (veladaState.phase === 'paused' || veladaState.phase === 'protection' || veladaState.phase === 'recovery') {
+        veladaState.phase = 'fighting';
+        veladaState.protectionRunning = false;
+        veladaState.protectionCount = 0;
+        veladaState.recoveryRunning = false;
+        veladaState.recoveryTimeLeft = 0;
+        io.emit('velada-sound', 'bell');
+        logVeladaEvent('▶️ Combate reanudado ("¡BOX!")');
+      }
+      break;
+
+    case 'restart_round':
+      if (veladaSpinTimer) {
+        clearTimeout(veladaSpinTimer);
+        veladaSpinTimer = null;
+      }
+      veladaState.roundTimeLeft = veladaState.roundDuration;
+      veladaState.rouletteTimeLeft = veladaState.rouletteInterval;
+      veladaState.phase = 'paused';
+      veladaState.currentRule = null;
+      veladaState.rouletteSpinning = false;
+      veladaState.protectionRunning = false;
+      veladaState.recoveryRunning = false;
+      logVeladaEvent(`🔄 Round ${veladaState.currentRound} reiniciado a 01:30`);
+      break;
+
+    case 'set_round': {
+      const r = parseInt(data.roundNum || data, 10);
+      if (r >= 1 && r <= veladaState.maxRounds) {
+        if (veladaSpinTimer) {
+          clearTimeout(veladaSpinTimer);
+          veladaSpinTimer = null;
+        }
+        veladaState.currentRound = r;
+        veladaState.roundTimeLeft = veladaState.roundDuration;
+        veladaState.rouletteTimeLeft = veladaState.rouletteInterval;
+        veladaState.phase = 'paused';
+        veladaState.currentRule = null;
+        veladaState.rouletteSpinning = false;
+        logVeladaEvent(`🔢 Salto manual a Round ${r} / ${veladaState.maxRounds}`);
+      }
+      break;
+    }
+
+    case 'trigger_spin': {
+      const ruleId = typeof data === 'string' ? data : (data && data.ruleId);
+      const forced = ruleId ? VELADA_OFFICIAL_RULES.find(item => item.id === ruleId) : null;
+      veladaState.rouletteTimeLeft = veladaState.rouletteInterval;
+      executeVeladaRouletteSpin(forced || null);
+      return;
+    }
+
+    case 'score_delta': {
+      const side = data.side === 'red' ? 'red' : (data.side === 'blue' ? 'blue' : null);
+      const delta = parseInt(data.delta, 10);
+      if (!side || !delta || isNaN(delta)) break;
+      const nextVal = Math.max(0, (veladaState.scores[side] || 0) + delta);
+      veladaState.scores[side] = nextVal;
+      const fighterName = side === 'red' ? veladaState.redFighter : veladaState.blueFighter;
+      if (delta > 0) {
+        io.emit('velada-sound', 'point');
+        logVeladaEvent(`🥊 +${delta} pt válido para ${fighterName} (Total: ${nextVal})`);
+      } else {
+        logVeladaEvent(`✏️ Corrección (${delta} pt) para ${fighterName} (Total: ${nextVal})`);
+      }
+      break;
+    }
+
+    case 'start_protection':
+      veladaState.phase = 'protection';
+      veladaState.protectionCount = 8;
+      veladaState.protectionRunning = true;
+      veladaState.recoveryRunning = false;
+      io.emit('velada-sound', 'tablillas');
+      logVeladaEvent('🛡️ Cuenta de Protección (8 segundos) iniciada por el árbitro.');
+      break;
+
+    case 'stop_protection':
+      veladaState.protectionRunning = false;
+      veladaState.protectionCount = 0;
+      if (veladaState.phase === 'protection') veladaState.phase = 'paused';
+      logVeladaEvent('🛡️ Cuenta de protección cancelada.');
+      break;
+
+    case 'start_recovery':
+      veladaState.phase = 'recovery';
+      veladaState.recoveryTimeLeft = 60;
+      veladaState.recoveryRunning = true;
+      veladaState.protectionRunning = false;
+      io.emit('velada-sound', 'tablillas');
+      veladaState.bannerAlert = {
+        title: 'RECUPERACIÓN (HASTA 1 MIN)',
+        message: 'Pausa por golpe bajo o falta accidental. Reloj y ruleta detenidos.',
+        type: 'warning'
+      };
+      io.emit('velada-banner', veladaState.bannerAlert);
+      logVeladaEvent('🩹 Recuperación por golpe bajo / falta accidental (1:00).');
+      break;
+
+    case 'test_sound':
+      if (data.sound === 'bell') io.emit('velada-sound', 'bell');
+      else if (data.sound === 'tablillas') io.emit('velada-sound', 'tablillas');
+      break;
+
+    case 'banner_alert':
+      if (data && data.title) {
+        veladaState.bannerAlert = {
+          title: String(data.title).slice(0, 80),
+          message: String(data.message || '').slice(0, 160),
+          type: data.type || 'warning'
+        };
+        io.emit('velada-banner', veladaState.bannerAlert);
+        logVeladaEvent(`📢 Alerta en stream: ${veladaState.bannerAlert.title}`);
+      }
+      break;
+
+    case 'proclaim_winner': {
+      const winner = data.winner === 'red' ? 'red' : (data.winner === 'blue' ? 'blue' : 'draw');
+      const winnerName = winner === 'red'
+        ? veladaState.redFighter
+        : (winner === 'blue' ? veladaState.blueFighter : 'EMPATE TÉCNICO');
+      veladaState.phase = 'finished';
+      veladaState.protectionRunning = false;
+      veladaState.recoveryRunning = false;
+      veladaState.winnerDeclaration = {
+        winner,
+        winnerName,
+        method: data.method || 'Decisión de los Jueces',
+        redScore: veladaState.scores.red,
+        blueScore: veladaState.scores.blue,
+        notes: data.notes || ''
+      };
+      io.emit('velada-sound', 'victory');
+      logVeladaEvent(`🏆 GANADOR OFICIAL: ${winnerName} (${veladaState.winnerDeclaration.method})`);
+      break;
+    }
+
+    case 'clear_winner':
+      veladaState.winnerDeclaration = null;
+      break;
+
+    case 'reset_all':
+      if (veladaSpinTimer) {
+        clearTimeout(veladaSpinTimer);
+        veladaSpinTimer = null;
+      }
+      veladaState = createInitialVeladaState({
+        isOverlayActive: veladaState.isOverlayActive,
+        redFighter: veladaState.redFighter,
+        blueFighter: veladaState.blueFighter
+      });
+      logVeladaEvent('🔄 Combate reiniciado a Round 1 (01:30) y marcador 0 - 0.');
+      break;
+  }
+
+  broadcastVeladaState();
+}
+
+app.get('/api/velada/state', (req, res) => {
+  if (io && io.engine) {
+    veladaState.connectedDevices = io.engine.clientsCount || 1;
+  }
+  res.json(veladaState);
+});
+
+// Endpoint público solo para sumar/restar puntos desde /velada-puntos (juez en teléfono)
+app.post('/api/velada/score', (req, res) => {
+  const { side, delta } = req.body || {};
+  if ((side !== 'red' && side !== 'blue') || (delta !== 1 && delta !== -1)) {
+    return res.status(400).json({ error: 'Parámetros de puntaje inválidos' });
+  }
+  processVeladaAction('score_delta', { side, delta });
+  res.json({ success: true, state: veladaState });
+});
+
+// Endpoint protegido para acciones de control del moderador/host
+app.post('/api/velada/action', requireAuth, (req, res) => {
+  const { action, payload } = req.body || {};
+  if (!action) return res.status(400).json({ error: 'Acción requerida' });
+  processVeladaAction(action, payload || {});
+  res.json({ success: true, state: veladaState });
+});
+
 app.get('/api/multicam/state', (req, res) => {
   res.json({
     settings: multicamSettings,
@@ -7416,9 +7897,30 @@ io.on('connection', async (socket) => {
     }
   });
 
-  // Enviar estado de Kick Chat y YouTube Live Chat al conectarse el socket
+  // Enviar estado de Kick Chat, YouTube Live Chat y Combate La Velada al conectarse el socket
   socket.emit('kick-chat-status', kickChatState);
   socket.emit('youtube-chat-status', youtubeChatState);
+  socket.emit('velada-state', veladaState);
+
+  // Acciones de La Velada del Caos (Host/Moderador)
+  socket.on('velada-action', ({ action, payload } = {}, callback) => {
+    if (!isAuthorized()) {
+      if (typeof callback === 'function') callback({ success: false, error: 'No autorizado' });
+      return;
+    }
+    if (action) processVeladaAction(action, payload || {});
+    if (typeof callback === 'function') callback({ success: true, state: veladaState });
+  });
+
+  // Puntaje en vivo desde /velada-puntos (teléfono del juez)
+  socket.on('velada-score', ({ side, delta } = {}, callback) => {
+    if ((side !== 'red' && side !== 'blue') || (delta !== 1 && delta !== -1)) {
+      if (typeof callback === 'function') callback({ success: false });
+      return;
+    }
+    processVeladaAction('score_delta', { side, delta });
+    if (typeof callback === 'function') callback({ success: true, state: veladaState });
+  });
 
   // Manejo de desconexión para limpiar WebRTC, presencia de Admin, jugadores de Quiz y sala de espera
   socket.on('disconnect', () => {
