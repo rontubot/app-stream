@@ -3399,7 +3399,7 @@ app.post('/api/upload', requireAuth, async (req, res) => {
       return res.status(400).json({ error: 'No se envió imagen en base64' });
     }
 
-    const matches = dataUrl.match(/^data:([A-Za-z-+\/]+);base64,(.+)$/);
+    const matches = dataUrl.match(/^data:([A-Za-z0-9.+\-\/]+);base64,(.+)$/);
     if (!matches || matches.length !== 3) {
       return res.status(400).json({ error: 'Formato base64 no válido' });
     }

@@ -1192,6 +1192,7 @@ function setupFighterImageUpload(inputEl, previewImgEl, previewVideoEl, urlInput
     const file = e.target.files && e.target.files[0];
     if (!file) return;
 
+    const prevUrl = urlInputEl ? urlInputEl.value.trim() : '';
     const isVideo = (file.type && file.type.startsWith('video/')) || isFighterVideoUrl(file.name);
     const objectUrl = URL.createObjectURL(file);
     updateFighterModalPreview(previewImgEl, previewVideoEl, objectUrl, isVideo);
@@ -1203,6 +1204,7 @@ function setupFighterImageUpload(inputEl, previewImgEl, previewVideoEl, urlInput
     try {
       const res = await fetch('/api/upload-media', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: {
           'Content-Type': file.type || 'application/octet-stream',
           'X-Filename': encodeURIComponent(file.name),
@@ -1210,7 +1212,7 @@ function setupFighterImageUpload(inputEl, previewImgEl, previewVideoEl, urlInput
         },
         body: file
       });
-      const result = await res.json();
+      const result = await res.json().catch(() => ({}));
       if (res.ok && result && result.url) {
         if (urlInputEl) urlInputEl.value = result.url;
         updateFighterModalPreview(previewImgEl, previewVideoEl, result.url, Boolean(result.isVideo || isVideo));
@@ -1218,10 +1220,12 @@ function setupFighterImageUpload(inputEl, previewImgEl, previewVideoEl, urlInput
           ? '✅ Video del peleador subido (se reproducirá en loop en la pelea)'
           : '✅ Foto PNG del peleador subida con éxito');
       } else {
-        showToast(`⚠️ ${(result && result.error) || 'No se pudo subir el archivo'}`, 'error');
+        updateFighterModalPreview(previewImgEl, previewVideoEl, prevUrl);
+        showToast(`⚠️ ${(result && result.error) || `No se pudo subir el archivo (HTTP ${res.status})`}`, 'error');
       }
     } catch (err) {
       console.warn('Error subiendo archivo del peleador:', err);
+      updateFighterModalPreview(previewImgEl, previewVideoEl, prevUrl);
       showToast('⚠️ Error de conexión al subir el archivo', 'error');
     } finally {
       try { URL.revokeObjectURL(objectUrl); } catch (e) {}
