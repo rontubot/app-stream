@@ -4679,37 +4679,37 @@ body.velada-combat-active #stream-top-hud {
 
 .velada-top-scoreboard {
   position: absolute;
-  top: 18px;
+  top: 12px;
   left: 50%;
   transform: translateX(-50%);
   display: grid;
-  grid-template-columns: 340px 300px 340px;
+  grid-template-columns: 240px 185px 240px;
   align-items: stretch;
-  gap: 12px;
+  gap: 8px;
 }
 
 .velada-team-card {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
-  padding: 12px 20px;
-  border-radius: 14px;
-  background: linear-gradient(135deg, rgba(6, 11, 15, 0.94), rgba(11, 18, 22, 0.92));
-  backdrop-filter: blur(14px);
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.82);
+  gap: 10px;
+  padding: 6px 14px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(6, 11, 15, 0.92), rgba(11, 18, 22, 0.9));
+  backdrop-filter: blur(12px);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.78);
 }
 
 .velada-team-card.red {
   border: 1.5px solid rgba(239, 68, 68, 0.72);
   border-bottom: 3px solid #ef4444;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.82), 0 0 24px rgba(239, 68, 68, 0.25);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.78), 0 0 18px rgba(239, 68, 68, 0.22);
 }
 
 .velada-team-card.blue {
   border: 1.5px solid rgba(56, 189, 248, 0.72);
   border-bottom: 3px solid #38bdf8;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.82), 0 0 24px rgba(56, 189, 248, 0.25);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.78), 0 0 18px rgba(56, 189, 248, 0.22);
 }
 
 .velada-team-info {
@@ -4717,16 +4717,16 @@ body.velada-combat-active #stream-top-hud {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
 }
 
 .velada-team-card.blue .velada-team-info { text-align: right; }
 
 .velada-team-badge {
   font-family: 'Chakra Petch', sans-serif;
-  font-size: 11px;
+  font-size: 9px;
   font-weight: 800;
-  letter-spacing: 1.8px;
+  letter-spacing: 1.4px;
   text-transform: uppercase;
 }
 .velada-team-card.red .velada-team-badge { color: #f87171; }
@@ -4734,7 +4734,7 @@ body.velada-combat-active #stream-top-hud {
 
 .velada-fighter-name {
   font-family: 'Chakra Petch', sans-serif;
-  font-size: 21px;
+  font-size: 16px;
   font-weight: 800;
   color: #ffffff;
   text-transform: uppercase;
@@ -4745,52 +4745,52 @@ body.velada-combat-active #stream-top-hud {
 
 .velada-team-score {
   font-family: 'Chakra Petch', sans-serif;
-  font-size: 46px;
+  font-size: 32px;
   font-weight: 800;
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
-.velada-team-card.red .velada-team-score { color: #ff5b5b; text-shadow: 0 0 20px rgba(239, 68, 68, 0.55); }
-.velada-team-card.blue .velada-team-score { color: #38bdf8; text-shadow: 0 0 20px rgba(56, 189, 248, 0.55); }
+.velada-team-card.red .velada-team-score { color: #ff5b5b; text-shadow: 0 0 16px rgba(239, 68, 68, 0.5); }
+.velada-team-card.blue .velada-team-score { color: #38bdf8; text-shadow: 0 0 16px rgba(56, 189, 248, 0.5); }
 
 .velada-match-center {
-  background: linear-gradient(180deg, rgba(8, 15, 19, 0.96), rgba(5, 10, 13, 0.96));
+  background: linear-gradient(180deg, rgba(8, 15, 19, 0.95), rgba(5, 10, 13, 0.95));
   border: 1.5px solid rgba(0, 255, 102, 0.65);
   border-bottom: 3px solid #00ff66;
-  border-radius: 16px;
-  padding: 8px 16px 10px;
+  border-radius: 12px;
+  padding: 5px 12px 7px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  box-shadow: 0 14px 38px rgba(0, 0, 0, 0.88), 0 0 28px rgba(0, 255, 102, 0.25);
+  gap: 2px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.84), 0 0 22px rgba(0, 255, 102, 0.22);
 }
 
 .velada-brand-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   font-family: 'Chakra Petch', sans-serif;
-  font-size: 10px;
+  font-size: 8.5px;
   font-weight: 800;
-  letter-spacing: 1.8px;
+  letter-spacing: 1.2px;
   color: #00ff66;
   text-transform: uppercase;
 }
 
 .velada-mini-logo {
-  height: 16px;
+  height: 12px;
   width: auto;
   object-fit: contain;
 }
 
 .velada-round-pill {
   font-family: 'Chakra Petch', sans-serif;
-  font-size: 12px;
+  font-size: 10px;
   font-weight: 800;
-  letter-spacing: 1.8px;
-  padding: 2px 12px;
+  letter-spacing: 1.4px;
+  padding: 1px 9px;
   border-radius: 999px;
   background: rgba(0, 255, 102, 0.14);
   border: 1px solid rgba(0, 255, 102, 0.45);
@@ -4802,45 +4802,30 @@ body.velada-combat-active #stream-top-hud {
 
 .velada-timer-digits {
   font-family: 'Chakra Petch', sans-serif;
-  font-size: 42px;
+  font-size: 28px;
   font-weight: 800;
   line-height: 0.95;
   color: #ffffff;
   font-variant-numeric: tabular-nums;
-  text-shadow: 0 0 22px rgba(0, 255, 102, 0.35);
+  text-shadow: 0 0 16px rgba(0, 255, 102, 0.35);
 }
-.velada-timer-digits.urgent { color: #ff5b5b; text-shadow: 0 0 26px rgba(239, 68, 68, 0.75); }
+.velada-timer-digits.urgent { color: #ff5b5b; text-shadow: 0 0 22px rgba(239, 68, 68, 0.75); }
 
 .velada-progress-bar {
   width: 100%;
-  height: 6px;
+  height: 4px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.12);
   overflow: hidden;
+  margin-top: 2px;
 }
 
 .velada-progress-fill {
   height: 100%;
   background: linear-gradient(90deg, #00ff66, #10b981);
   transition: width 1s linear;
-  box-shadow: 0 0 12px rgba(0, 255, 102, 0.6);
+  box-shadow: 0 0 10px rgba(0, 255, 102, 0.6);
 }
-
-.velada-active-rule-pill {
-  margin-top: 2px;
-  font-family: 'Chakra Petch', sans-serif;
-  font-size: 11px;
-  font-weight: 800;
-  color: #00ff66;
-  background: rgba(0, 255, 102, 0.12);
-  border: 1px solid rgba(0, 255, 102, 0.4);
-  padding: 2px 10px;
-  border-radius: 999px;
-  letter-spacing: 1px;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-.velada-active-rule-pill.is-hidden { display: none; }
 
 /* Banner central */
 .velada-obs-banner {

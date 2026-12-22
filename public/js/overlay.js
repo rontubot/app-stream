@@ -3943,7 +3943,6 @@ requestAnimationFrame(renderHudSpectrumFrame);
   const roundPillEl = document.getElementById('velada-obs-round-pill');
   const timerEl = document.getElementById('velada-obs-timer');
   const progressEl = document.getElementById('velada-obs-progress');
-  const topRulePillEl = document.getElementById('velada-obs-top-rule-pill');
   const bannerEl = document.getElementById('velada-obs-banner');
   const bannerTitleEl = document.getElementById('velada-obs-banner-title');
   const bannerDescEl = document.getElementById('velada-obs-banner-desc');
@@ -4221,13 +4220,9 @@ requestAnimationFrame(renderHudSpectrumFrame);
       if (progressEl) progressEl.style.width = '100%';
     }
 
-    // Desafío activo de la ruleta
+    // Desafío activo de la ruleta (solo en la tarjeta inferior derecha, sin agrandar la barra superior)
     const hasRule = st.currentRule && (st.phase === 'fighting' || st.phase === 'paused') && !wheelSpinning;
     if (hasRule) {
-      if (topRulePillEl) {
-        topRulePillEl.classList.remove('is-hidden');
-        topRulePillEl.textContent = `${st.currentRule.icon || '🥊'} ${st.currentRule.name} • ${st.rouletteTimeLeft}s`;
-      }
       if (ruleIconEl) ruleIconEl.textContent = st.currentRule.icon || '🥊';
       if (ruleNameEl) ruleNameEl.textContent = st.currentRule.name;
       if (ruleDescEl) ruleDescEl.textContent = st.currentRule.description;
@@ -4250,7 +4245,6 @@ requestAnimationFrame(renderHudSpectrumFrame);
       }
     } else {
       lastShownRuleId = null;
-      if (topRulePillEl) topRulePillEl.classList.add('is-hidden');
       if (ruleCard) ruleCard.classList.remove('is-visible', 'compact-mode');
     }
 
