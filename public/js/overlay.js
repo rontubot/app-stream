@@ -3988,8 +3988,17 @@ requestAnimationFrame(renderHudSpectrumFrame);
     return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
   }
 
+  function isVeladaAudioBlocked() {
+    if (typeof isOverlayAudioMutedOrPreview === 'function' && isOverlayAudioMutedOrPreview()) return true;
+    if (typeof isOverlayEmbeddedPreview !== 'undefined' && isOverlayEmbeddedPreview) return true;
+    if (typeof isMasterMuted !== 'undefined' && isMasterMuted) return true;
+    if (new URLSearchParams(window.location.search).get('preview') === '1') return true;
+    try { if (window.self !== window.top) return true; } catch (e) { return true; }
+    return false;
+  }
+
   function playVeladaBeep(freqStart, freqEnd, dur, vol = 0.16) {
-    if (typeof isMasterMuted !== 'undefined' && isMasterMuted) return;
+    if (isVeladaAudioBlocked()) return;
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
@@ -4011,7 +4020,7 @@ requestAnimationFrame(renderHudSpectrumFrame);
 
   function playVeladaSound(type) {
     if (!isHudCurrentlyVisible) return;
-    if (typeof isMasterMuted !== 'undefined' && isMasterMuted) return;
+    if (isVeladaAudioBlocked()) return;
     try {
       if (type === 'bell') {
         const a = bellSfx.cloneNode(); a.volume = 0.9; a.play().catch(() => {});

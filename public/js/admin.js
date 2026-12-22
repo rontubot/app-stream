@@ -899,7 +899,7 @@ btnHideScene.addEventListener('click', () => {
 });
 
 btnRefreshPreview.addEventListener('click', () => {
-  previewIframe.src = '/overlay?t=' + Date.now();
+  previewIframe.src = '/overlay?preview=1&t=' + Date.now();
 });
 
 // ============================================================
