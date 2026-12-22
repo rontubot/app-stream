@@ -657,7 +657,7 @@
                 La Velada del Caos
               </h4>
               <p class="text-xs text-gray-400 mt-1 line-clamp-2 leading-relaxed">
-                Matchup de impacto para boxeo con fotos PNG, récords (V-E-D), altura y peso administrables.
+                Matchup de impacto para boxeo con fotos PNG o videos en loop, cartelera de peleas preparadas, récords (V-E-D), altura y peso.
               </p>
             </div>
 
@@ -772,7 +772,7 @@
                     VS BOXEO
                   </span>
                 </div>
-                <p class="text-[11px] text-gray-400">Matchup de impacto con fotos PNG, récords (V-E-D), peso y altura administrables</p>
+                <p class="text-[11px] text-gray-400">Matchup de impacto con fotos PNG o videos en loop, cartelera de peleas preparadas, récords (V-E-D), peso y altura</p>
               </div>
             </div>
 
@@ -825,6 +825,36 @@
           <!-- Ficha de Vista Previa Rápida del Combate Seleccionado -->
           <div id="fight-preview-strip" class="bg-black/40 border border-cyber-border/70 rounded-xl p-3 sm:p-4 transition-all">
             <!-- Renderizado dinámico desde JS -->
+          </div>
+
+          <!-- Cartelera Visual de Todas las Peleas Preparadas (como Anuncios) -->
+          <div class="pt-3 border-t border-cyber-border/60 space-y-3">
+            <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+              <div class="flex items-center gap-2 flex-wrap">
+                <i data-lucide="list-video" class="w-4 h-4 text-cyber-green"></i>
+                <h3 class="text-xs sm:text-sm font-bold font-chakra uppercase tracking-wider text-white">
+                  CARTELERA DE PELEAS PREPARADAS
+                </h3>
+                <span id="fights-deck-count-badge" class="px-2 py-0.5 rounded bg-cyber-green/15 text-cyber-green border border-cyber-green/40 text-[10px] font-mono font-bold uppercase">
+                  0 peleas
+                </span>
+              </div>
+
+              <div class="flex items-center gap-2 w-full sm:w-auto">
+                <div class="relative flex-1 sm:w-64">
+                  <i data-lucide="search" class="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                  <input type="text" id="input-search-fights" placeholder="Buscar pelea o peleador..." class="w-full bg-cyber-dark border border-cyber-border hover:border-cyber-green/70 focus:border-cyber-green rounded-lg pl-8 pr-3 py-1.5 text-xs text-white font-rajdhani font-semibold focus:outline-none">
+                </div>
+                <button id="btn-deck-create-fight" type="button" class="px-3 py-1.5 rounded-lg bg-cyber-green/15 hover:bg-cyber-green hover:text-black border border-cyber-green/50 text-cyber-green font-chakra font-bold text-xs uppercase transition-all flex items-center gap-1 shrink-0 cursor-pointer">
+                  <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                  <span>Nueva</span>
+                </button>
+              </div>
+            </div>
+
+            <div id="fights-deck-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+              <!-- Tarjetas de combates renderizadas dinámicamente desde admin.js -->
+            </div>
           </div>
         </section>
       </div>
@@ -4062,6 +4092,6 @@
   <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none max-w-sm w-full px-4"></div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="/js/admin.js?v=20261222d"></script>
+  <script src="/js/admin.js?v=20261222e"></script>
 </body>
 </html>

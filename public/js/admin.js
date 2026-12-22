@@ -369,6 +369,7 @@ function loadFromLocalStorage() {
           if (!selectedFightId) selectedFightId = fightsList[0].id;
           renderFightsSelect();
           renderFightPreview();
+          if (typeof renderFightsDeck === 'function') renderFightsDeck();
         }
       } catch (e) {}
     }
@@ -623,6 +624,9 @@ socket.on('state-update', (state) => {
       if (vsActiveDot) vsActiveDot.className = 'w-2.5 h-2.5 rounded-full bg-gray-500 shrink-0';
       if (vsActiveText) vsActiveText.textContent = 'SIN COMBATE EN VIVO';
     }
+  }
+  if (typeof renderFightsDeck === 'function') {
+    renderFightsDeck();
   }
 
   // Estado del Banco de Animaciones: Multicam en Vivo
@@ -997,7 +1001,218 @@ socket.on('fights-updated', (incomingFights) => {
 
   renderFightsSelect();
   renderFightPreview();
+  renderFightsDeck();
 });
+
+const fightsDeckGrid = document.getElementById('fights-deck-grid');
+const fightsDeckCountBadge = document.getElementById('fights-deck-count-badge');
+const inputSearchFights = document.getElementById('input-search-fights');
+const btnDeckCreateFight = document.getElementById('btn-deck-create-fight');
+let fightsSearchQuery = '';
+
+function escapeFightHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function renderFightMiniThumb(photoUrl, name) {
+  const safeName = escapeFightHtml(name || '');
+  if (isFighterVideoUrl(photoUrl)) {
+    return `
+      <div class="relative w-12 h-14 bg-black/80 rounded-lg border border-cyber-border overflow-hidden flex items-center justify-center shrink-0">
+        <video src="${escapeFightHtml(photoUrl)}" class="w-full h-full object-cover" autoplay loop muted playsinline></video>
+        <span class="absolute bottom-0.5 right-0.5 px-1 rounded bg-black/80 text-[8px] font-mono font-bold text-cyber-green border border-cyber-green/40">VID</span>
+      </div>
+    `;
+  }
+  return `
+    <div class="w-12 h-14 bg-black/80 rounded-lg border border-cyber-border overflow-hidden flex items-center justify-center shrink-0">
+      <img src="${escapeFightHtml(photoUrl || '/assets/boxer-placeholder.svg')}" class="w-full h-full object-contain" alt="${safeName}">
+    </div>
+  `;
+}
+
+function renderFightsDeck() {
+  if (!fightsDeckGrid) return;
+
+  if (fightsDeckCountBadge) {
+    const total = fightsList.length;
+    fightsDeckCountBadge.textContent = `${total} ${total === 1 ? 'pelea' : 'peleas'}`;
+  }
+
+  const q = fightsSearchQuery.trim().toLowerCase();
+  const filtered = fightsList.filter((fight) => {
+    if (!q) return true;
+    const hay = [
+      fight.title,
+      fight.category,
+      fight.rounds,
+      fight.fighter1?.name,
+      fight.fighter1?.nickname,
+      fight.fighter2?.name,
+      fight.fighter2?.nickname
+    ].join(' ').toLowerCase();
+    return hay.includes(q);
+  });
+
+  if (filtered.length === 0) {
+    fightsDeckGrid.innerHTML = `
+      <div class="col-span-full text-center py-6 bg-black/30 border border-dashed border-cyber-border rounded-xl text-gray-400 text-xs font-chakra">
+        ${fightsList.length === 0
+          ? 'No hay peleas preparadas todavía. Tocá "Nueva" para crear tu primera pelea.'
+          : 'No se encontraron peleas que coincidan con tu búsqueda.'}
+      </div>
+    `;
+    return;
+  }
+
+  const liveFightId = (currentLiveState.vs && currentLiveState.vs.isActive && currentLiveState.vs.fight)
+    ? currentLiveState.vs.fight.id
+    : null;
+
+  fightsDeckGrid.innerHTML = '';
+
+  filtered.forEach((fight) => {
+    const realIndex = fightsList.findIndex(f => f.id === fight.id);
+    const isLive = liveFightId && liveFightId === fight.id;
+    const isSelected = selectedFightId === fight.id;
+    const f1 = fight.fighter1 || {};
+    const f2 = fight.fighter2 || {};
+
+    const card = document.createElement('div');
+    card.className = `rounded-xl p-3 flex flex-col justify-between gap-2.5 transition-all cursor-pointer border ${
+      isLive
+        ? 'bg-cyber-green/10 border-cyber-green ring-2 ring-cyber-green/40 shadow-[0_0_18px_rgba(0,255,102,0.2)]'
+        : isSelected
+          ? 'bg-cyber-card/95 border-yellow-500/70 shadow-[0_0_12px_rgba(234,179,8,0.12)]'
+          : 'bg-cyber-dark/90 border-cyber-border hover:border-cyber-green/50'
+    }`;
+
+    card.innerHTML = `
+      <div class="space-y-2.5">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5">
+              <span class="px-1.5 py-0.5 rounded bg-black/70 border border-cyber-border text-[10px] font-mono font-bold text-gray-300">#${realIndex + 1}</span>
+              <span class="text-xs sm:text-sm font-rajdhani font-extrabold text-white uppercase truncate">${escapeFightHtml(fight.title || 'COMBATE')}</span>
+            </div>
+            <div class="text-[10px] font-mono text-gray-400 truncate mt-0.5">
+              ${escapeFightHtml(fight.category || 'PESO MEDIO')} • ${escapeFightHtml(fight.rounds || '3 ROUNDS')}
+            </div>
+          </div>
+          ${isLive
+            ? '<span class="px-2 py-0.5 rounded bg-cyber-green text-black text-[9px] font-chakra font-extrabold uppercase animate-pulse shrink-0">EN VIVO OBS</span>'
+            : (isSelected
+              ? '<span class="px-2 py-0.5 rounded bg-yellow-500/15 text-yellow-300 border border-yellow-500/40 text-[9px] font-chakra font-bold uppercase shrink-0">PREPARADA</span>'
+              : '')}
+        </div>
+
+        <div class="flex items-center justify-between gap-2 bg-black/45 border border-cyber-border/60 rounded-lg p-2">
+          <div class="flex items-center gap-2 min-w-0 flex-1">
+            ${renderFightMiniThumb(f1.photo, f1.name)}
+            <div class="min-w-0">
+              <div class="text-xs font-rajdhani font-bold text-white uppercase truncate">${escapeFightHtml(f1.name || 'P1')}</div>
+              <div class="text-[10px] font-mono text-red-400 truncate">${f1.nickname ? `“${escapeFightHtml(f1.nickname)}”` : `${f1.record?.wins ?? 0}V-${f1.record?.draws ?? 0}E-${f1.record?.losses ?? 0}D`}</div>
+            </div>
+          </div>
+
+          <span class="px-1.5 py-0.5 rounded bg-cyber-green/15 border border-cyber-green/40 text-cyber-green font-rajdhani font-black text-xs shrink-0">VS</span>
+
+          <div class="flex items-center justify-end gap-2 min-w-0 flex-1 text-right">
+            <div class="min-w-0">
+              <div class="text-xs font-rajdhani font-bold text-white uppercase truncate">${escapeFightHtml(f2.name || 'P2')}</div>
+              <div class="text-[10px] font-mono text-blue-400 truncate">${f2.nickname ? `“${escapeFightHtml(f2.nickname)}”` : `${f2.record?.wins ?? 0}V-${f2.record?.draws ?? 0}E-${f2.record?.losses ?? 0}D`}</div>
+            </div>
+            ${renderFightMiniThumb(f2.photo, f2.name)}
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5 pt-2 border-t border-cyber-border/50">
+        ${isLive
+          ? `<button type="button" data-fight-action="hide" class="flex-1 px-2.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white font-chakra font-bold text-[11px] uppercase flex items-center justify-center gap-1 transition-all cursor-pointer">
+               <i data-lucide="square" class="w-3 h-3 fill-current"></i>
+               <span>Quitar</span>
+             </button>`
+          : `<button type="button" data-fight-action="launch" class="flex-1 px-2.5 py-1.5 rounded-lg bg-cyber-green hover:bg-emerald-400 text-black font-chakra font-extrabold text-[11px] uppercase flex items-center justify-center gap-1 transition-all cursor-pointer">
+               <i data-lucide="play" class="w-3 h-3 fill-black"></i>
+               <span>Lanzar</span>
+             </button>`}
+        <button type="button" data-fight-action="edit" class="px-2.5 py-1.5 rounded-lg bg-cyber-card border border-cyber-border hover:border-yellow-400 text-yellow-300 text-[11px] font-chakra font-bold flex items-center justify-center transition-all cursor-pointer" title="Editar pelea">
+          <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
+        </button>
+        <button type="button" data-fight-action="duplicate" class="px-2.5 py-1.5 rounded-lg bg-cyber-card border border-cyber-border hover:border-cyan-400 text-cyan-300 text-[11px] font-chakra font-bold flex items-center justify-center transition-all cursor-pointer" title="Duplicar pelea">
+          <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+        </button>
+        <button type="button" data-fight-action="delete" class="px-2.5 py-1.5 rounded-lg bg-cyber-card border border-cyber-border hover:border-red-500 text-red-400 hover:bg-red-500/20 text-[11px] font-chakra font-bold flex items-center justify-center transition-all cursor-pointer" title="Eliminar pelea">
+          <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+        </button>
+      </div>
+    `;
+
+    card.addEventListener('click', (evt) => {
+      const actionBtn = evt.target.closest('[data-fight-action]');
+      if (actionBtn) {
+        evt.stopPropagation();
+        const action = actionBtn.getAttribute('data-fight-action');
+        if (action === 'launch') {
+          selectedFightId = fight.id;
+          renderFightsSelect();
+          renderFightPreview();
+          if (typeof renderFightsDeck === 'function') renderFightsDeck();
+          socket.emit('show-vs', { fight });
+          showToast(`🥊 Pelea lanzada a OBS: ${f1.name || 'P1'} vs ${f2.name || 'P2'}`);
+        } else if (action === 'hide') {
+          socket.emit('hide-vs');
+          showToast('👁️‍🗨️ Tabla VS de combate retirada de pantalla');
+        } else if (action === 'edit') {
+          selectedFightId = fight.id;
+          renderFightsSelect();
+          renderFightPreview();
+          if (typeof renderFightsDeck === 'function') renderFightsDeck();
+          openFightModal(fight.id);
+        } else if (action === 'duplicate') {
+          const clone = JSON.parse(JSON.stringify(fight));
+          clone.id = `fight-${Date.now()}`;
+          clone.title = `${fight.title || 'COMBATE'} (COPIA)`;
+          socket.emit('save-fight', clone);
+          selectedFightId = clone.id;
+          showToast(`📋 Pelea duplicada: "${clone.title}"`);
+        } else if (action === 'delete') {
+          if (confirm(`¿Eliminar la pelea "${fight.title || 'COMBATE'}" (${f1.name || 'P1'} vs ${f2.name || 'P2'})?`)) {
+            socket.emit('delete-fight', fight.id);
+            showToast(`🗑️ Pelea eliminada: "${fight.title || 'COMBATE'}"`);
+          }
+        }
+        return;
+      }
+
+      selectedFightId = fight.id;
+      renderFightsSelect();
+      renderFightPreview();
+      renderFightsDeck();
+    });
+
+    fightsDeckGrid.appendChild(card);
+  });
+
+  refreshIcons();
+}
+
+if (inputSearchFights) {
+  inputSearchFights.addEventListener('input', (e) => {
+    fightsSearchQuery = e.target.value || '';
+    renderFightsDeck();
+  });
+}
+
+if (btnDeckCreateFight) {
+  btnDeckCreateFight.addEventListener('click', () => openFightModal(null));
+}
 
 function renderFightsSelect() {
   if (labelFightsCount) {
@@ -1161,6 +1376,7 @@ if (selectFightActive) {
   selectFightActive.addEventListener('change', (e) => {
     selectedFightId = e.target.value;
     renderFightPreview();
+    renderFightsDeck();
   });
 }
 
