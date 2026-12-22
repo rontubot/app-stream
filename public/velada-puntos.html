@@ -239,14 +239,20 @@
       filter: brightness(1.18);
     }
 
-    /* HARD-TO-PRESS HOLD -1 BUTTON (ANTI-ACCIDENTAL PRESS) */
-    .btn-hold-sub {
-      position: relative;
-      width: 100%;
-      padding: 10px 8px;
-      border-radius: 12px;
-      background: rgba(15, 23, 42, 0.9);
-      border: 1px dashed rgba(148, 163, 184, 0.45);
+    /* SMALL SEPARATED -1 BUTTON (OUT OF THE WAY OF +1) */
+    .sub-btn-wrap {
+      display: flex;
+      justify-content: center;
+      padding-top: 4px;
+    }
+
+    .btn-sub-hit {
+      width: 58%;
+      max-width: 150px;
+      padding: 7px 10px;
+      border-radius: 10px;
+      background: rgba(15, 23, 42, 0.88);
+      border: 1px solid rgba(148, 163, 184, 0.35);
       color: #94a3b8;
       font-family: 'Chakra Petch', sans-serif;
       font-size: 11px;
@@ -254,33 +260,14 @@
       text-transform: uppercase;
       letter-spacing: 0.8px;
       cursor: pointer;
-      overflow: hidden;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
+      transition: transform 0.08s ease, border-color 0.15s ease, color 0.15s ease;
     }
 
-    .btn-hold-sub .hold-fill {
-      position: absolute;
-      inset: 0;
-      width: 0%;
-      background: rgba(245, 158, 11, 0.38);
-      pointer-events: none;
-      transition: width 0s linear;
-    }
-
-    .btn-hold-sub.is-holding {
+    .btn-sub-hit:active {
+      transform: scale(0.94);
       border-color: #f59e0b;
       color: #fde68a;
     }
-
-    .btn-hold-sub.is-holding .hold-fill {
-      width: 100%;
-      transition: width 0.85s linear;
-    }
-
-    .btn-hold-sub span { position: relative; z-index: 2; }
 
     .toast-bar {
       position: fixed;
@@ -338,10 +325,9 @@
           <span class="plus-sub">GOLPE VÁLIDO</span>
         </button>
 
-        <button type="button" class="btn-hold-sub" id="btnSubRed" data-side="red">
-          <div class="hold-fill"></div>
-          <span>⚠️ Mantener para -1</span>
-        </button>
+        <div class="sub-btn-wrap">
+          <button type="button" class="btn-sub-hit" id="btnSubRed">− 1 restar</button>
+        </div>
       </section>
 
       <!-- BLUE TEAM (RIGHT) -->
@@ -358,10 +344,9 @@
           <span class="plus-sub">GOLPE VÁLIDO</span>
         </button>
 
-        <button type="button" class="btn-hold-sub" id="btnSubBlue" data-side="blue">
-          <div class="hold-fill"></div>
-          <span>⚠️ Mantener para -1</span>
-        </button>
+        <div class="sub-btn-wrap">
+          <button type="button" class="btn-sub-hit" id="btnSubBlue">− 1 restar</button>
+        </div>
       </section>
     </main>
   </div>
@@ -430,40 +415,8 @@
 
     btnAddRed.addEventListener('click', () => sendScore('red', 1));
     btnAddBlue.addEventListener('click', () => sendScore('blue', 1));
-
-    // Botón -1 protegido: requiere mantener presionado 850ms para evitar toques accidentales
-    function setupHoldSubtract(btn, side) {
-      let holdTimer = null;
-      const HOLD_MS = 850;
-
-      const cancelHold = () => {
-        if (holdTimer) {
-          clearTimeout(holdTimer);
-          holdTimer = null;
-        }
-        btn.classList.remove('is-holding');
-      };
-
-      const startHold = (e) => {
-        e.preventDefault();
-        cancelHold();
-        btn.classList.add('is-holding');
-        holdTimer = setTimeout(() => {
-          holdTimer = null;
-          btn.classList.remove('is-holding');
-          sendScore(side, -1);
-        }, HOLD_MS);
-      };
-
-      btn.addEventListener('pointerdown', startHold);
-      btn.addEventListener('pointerup', cancelHold);
-      btn.addEventListener('pointerleave', cancelHold);
-      btn.addEventListener('pointercancel', cancelHold);
-      btn.addEventListener('contextmenu', (e) => e.preventDefault());
-    }
-
-    setupHoldSubtract(btnSubRed, 'red');
-    setupHoldSubtract(btnSubBlue, 'blue');
+    btnSubRed.addEventListener('click', () => sendScore('red', -1));
+    btnSubBlue.addEventListener('click', () => sendScore('blue', -1));
 
     function renderState(st) {
       if (!st) return;
